@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Search, X } from "lucide-react";
+import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 
 export function Modal({
@@ -139,8 +140,8 @@ export function ConfirmationDialog({
   onConfirm,
   title,
   description,
-  confirmLabel = "تأیید",
-  cancelLabel = "انصراف",
+  confirmLabel,
+  cancelLabel,
   danger = false,
   loading = false,
 }: {
@@ -154,6 +155,7 @@ export function ConfirmationDialog({
   readonly danger?: boolean;
   readonly loading?: boolean;
 }) {
+  const { t } = useApp();
   return (
     <Modal
       open={open}
@@ -163,7 +165,7 @@ export function ConfirmationDialog({
       footer={
         <>
           <Button variant="secondary" size="sm" onClick={onClose}>
-            {cancelLabel}
+            {cancelLabel ?? t("انصراف", "Cancel")}
           </Button>
           <Button
             variant={danger ? "danger" : "primary"}
@@ -171,7 +173,7 @@ export function ConfirmationDialog({
             loading={loading}
             onClick={onConfirm}
           >
-            {confirmLabel}
+            {confirmLabel ?? t("تأیید", "Confirm")}
           </Button>
         </>
       }
@@ -194,15 +196,18 @@ export function CommandMenu({
   open,
   onClose,
   items,
-  placeholder = "جستجو بین صفحات و عملیات‌ها...",
+  placeholder,
 }: {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly items: readonly CommandItem[];
   readonly placeholder?: string;
 }) {
+  const { t } = useApp();
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
+  const resolvedPlaceholder =
+    placeholder ?? t("جستجو بین صفحات و عملیات‌ها...", "Search pages and actions...");
 
   const filtered = items.filter(
     (item) =>
@@ -256,7 +261,7 @@ export function CommandMenu({
               setQuery(e.target.value);
               setIdx(0);
             }}
-            placeholder={placeholder}
+            placeholder={resolvedPlaceholder}
             className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <kbd className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
@@ -265,7 +270,9 @@ export function CommandMenu({
         </div>
         <div className="max-h-80 overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <p className="py-8 text-center text-xs text-[var(--text-muted)]">نتیجه‌ای یافت نشد</p>
+            <p className="py-8 text-center text-xs text-[var(--text-muted)]">
+              {t("نتیجه‌ای یافت نشد", "No results found")}
+            </p>
           ) : (
             filtered.map((item, i) => (
               <button

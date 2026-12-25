@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { useApp } from "@/components/providers/AppProviders";
 
 export interface SelectOption<T extends string = string> {
   readonly value: T;
@@ -16,9 +17,9 @@ export function CustomSelect<T extends string = string>({
   onChange,
   options,
   label,
-  placeholder = "انتخاب کنید...",
+  placeholder,
   searchable = false,
-  searchPlaceholder = "جستجو...",
+  searchPlaceholder,
   disabled = false,
   className = "",
 }: {
@@ -32,6 +33,9 @@ export function CustomSelect<T extends string = string>({
   readonly disabled?: boolean;
   readonly className?: string;
 }) {
+  const { t } = useApp();
+  const resolvedPlaceholder = placeholder ?? t("انتخاب کنید...", "Select...");
+  const resolvedSearchPlaceholder = searchPlaceholder ?? t("جستجو...", "Search...");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -113,7 +117,7 @@ export function CustomSelect<T extends string = string>({
                 : "text-[var(--text-muted)]"
             }
           >
-            {selected ? selected.label : placeholder}
+            {selected ? selected.label : resolvedPlaceholder}
           </span>
         </span>
         <ChevronDown
@@ -142,7 +146,7 @@ export function CustomSelect<T extends string = string>({
                   setQuery(e.target.value);
                   setActiveIndex(0);
                 }}
-                placeholder={searchPlaceholder}
+                placeholder={resolvedSearchPlaceholder}
                 className="h-8 w-full bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
             </div>
@@ -151,7 +155,7 @@ export function CustomSelect<T extends string = string>({
           <div className="max-h-60 overflow-y-auto">
             {filtered.length === 0 ? (
               <p className="px-3 py-4 text-center text-xs text-[var(--text-muted)]">
-                موردی یافت نشد
+                {t("موردی یافت نشد", "No matches found")}
               </p>
             ) : (
               filtered.map((opt, idx) => {

@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/FormControls";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
-  const { dict, pushToast } = useApp();
+  const { dict, t, pushToast } = useApp();
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -29,18 +29,24 @@ export default function ResetPasswordPage() {
       });
       const data = (await res.json()) as { success?: boolean; error?: { message?: string } };
       if (!res.ok || !data.success) {
-        setError(data.error?.message ?? "کد بازیابی نامعتبر یا منقضی شده است.");
+        setError(
+          data.error?.message ??
+            t("کد بازیابی نامعتبر یا منقضی شده است.", "Invalid or expired recovery code."),
+        );
         return;
       }
 
       pushToast({
-        title: "رمز عبور با موفقیت تغییر یافت",
-        description: "تمام نشست‌های قبلی لغو شدند. لطفاً دوباره وارد شوید.",
+        title: t("رمز عبور با موفقیت تغییر یافت", "Password updated successfully"),
+        description: t(
+          "تمام نشست‌های قبلی لغو شدند. لطفاً دوباره وارد شوید.",
+          "All previous sessions were revoked. Please sign in again.",
+        ),
         variant: "success",
       });
       router.push("/login");
     } catch {
-      setError("خطا در برقراری ارتباط با سرور.");
+      setError(t("خطا در برقراری ارتباط با سرور.", "Server connection error."));
     } finally {
       setLoading(false);
     }
@@ -71,7 +77,7 @@ export default function ResetPasswordPage() {
           minLength={8}
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
-          placeholder="حداقل ۸ کاراکتر (حرف + عدد)"
+          placeholder={t("حداقل ۸ کاراکتر (حرف + عدد)", "At least 8 chars (letters + numbers)")}
           startAdornment={<Lock className="h-4 w-4" />}
         />
 
@@ -90,7 +96,7 @@ export default function ResetPasswordPage() {
 
         <p className="pt-2 text-center text-xs text-[var(--text-muted)]">
           <Link href="/login" className="font-medium text-[var(--primary-soft-fg)] hover:underline">
-            بازگشت به ورود
+            {t("بازگشت به ورود", "Back to Sign In")}
           </Link>
         </p>
       </form>

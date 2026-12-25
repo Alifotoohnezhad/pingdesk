@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/FormControls";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
-  const { dict, locale, pushToast } = useApp();
+  const { dict, locale, t, pushToast } = useApp();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -27,7 +27,10 @@ export default function ForgotPasswordPage() {
       });
       setSubmitted(true);
       pushToast({
-        title: "در صورت وجود حساب، کد بازیابی به ایمیل شما ارسال شد",
+        title: t(
+          "در صورت وجود حساب، کد بازیابی به ایمیل شما ارسال شد",
+          "If an account exists, a recovery code has been sent to your email",
+        ),
         variant: "info",
       });
       router.push("/reset-password");
@@ -52,7 +55,10 @@ export default function ForgotPasswordPage() {
 
         {submitted ? (
           <div className="rounded-xl border border-[var(--info-border)] bg-[var(--info-bg)] p-3 text-xs text-[var(--info-fg)]">
-            اگر این ایمیل در سیستم ثبت شده باشد، کد ۶ رقمی بازیابی ارسال خواهد شد.
+            {t(
+              "اگر این ایمیل در سیستم ثبت شده باشد، کد ۶ رقمی بازیابی ارسال خواهد شد.",
+              "If this email is registered, a 6-digit recovery code will arrive shortly.",
+            )}
           </div>
         ) : null}
 
@@ -62,7 +68,7 @@ export default function ForgotPasswordPage() {
 
         <p className="pt-2 text-center text-xs text-[var(--text-muted)]">
           <Link href="/login" className="font-medium text-[var(--primary-soft-fg)] hover:underline">
-            بازگشت به صفحه ورود
+            {t("بازگشت به صفحه ورود", "Back to Sign In")}
           </Link>
         </p>
       </form>

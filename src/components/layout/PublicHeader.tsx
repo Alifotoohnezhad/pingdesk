@@ -26,7 +26,6 @@ export function PublicHeader() {
   const pathname = usePathname();
   const { dict, theme, toggleTheme, locale, toggleLocale } = useApp();
   const [landingSection, setLandingSection] = useState<Exclude<PublicNavId, "install">>("overview");
-  const [scrollProgress, setScrollProgress] = useState(0);
 
   const isLanding = pathname === "/";
   const isInstall = pathname === "/install" || pathname.startsWith("/install/");
@@ -60,17 +59,11 @@ export function PublicHeader() {
   );
 
   useEffect(() => {
+    if (!isLanding) return;
     let rafId = 0;
 
     const computeScrollState = () => {
-      const doc = document.documentElement;
       const scrollTop = window.scrollY;
-      const scrollable = Math.max(1, doc.scrollHeight - window.innerHeight);
-      const pct = Math.max(0, Math.min(100, (scrollTop / scrollable) * 100));
-      setScrollProgress(pct);
-
-      if (!isLanding) return;
-
       const howEl = document.getElementById("how-it-works");
       const featuresEl = document.getElementById("features");
       const triggerY = scrollTop + 160;
@@ -250,14 +243,6 @@ export function PublicHeader() {
           );
         })}
       </nav>
-
-      {/* Subtle Scroll Progress Hairline */}
-      <div aria-hidden="true" className="h-[2px] w-full bg-transparent">
-        <div
-          style={{ width: `${scrollProgress}%` }}
-          className="h-full bg-gradient-to-l from-[#22D3EE] via-[#6366F1] to-[#4F46E5] transition-[width] duration-150 ease-out"
-        />
-      </div>
     </header>
   );
 }

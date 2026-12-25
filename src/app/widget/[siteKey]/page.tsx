@@ -1,5 +1,8 @@
 import React from "react";
 import { WidgetApp } from "@/features/widget/WidgetApp";
+import { getWidgetSsrData } from "@/lib/data/server-loaders";
+
+export const dynamic = "force-dynamic";
 
 export default async function EmbeddedWidgetPage({
   params,
@@ -7,5 +10,6 @@ export default async function EmbeddedWidgetPage({
   readonly params: Promise<{ siteKey: string }>;
 }) {
   const { siteKey } = await params;
-  return <WidgetApp siteKey={siteKey} />;
+  const serverData = await getWidgetSsrData(siteKey);
+  return <WidgetApp siteKey={siteKey} initialServerData={serverData} />;
 }

@@ -27,6 +27,7 @@ interface AppContextValue {
   readonly locale: Locale;
   readonly dir: "rtl" | "ltr";
   readonly dict: Dictionary;
+  readonly t: (fa: string, en: string) => string;
   readonly setTheme: (theme: ThemeMode) => void;
   readonly toggleTheme: () => void;
   readonly setLocale: (locale: Locale) => void;
@@ -42,6 +43,18 @@ const THEME_KEY = "pd_theme";
 const LOCALE_KEY = "pd_locale";
 const PREF_EVENT = "pd:pref-change";
 
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`));
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}
+
+function writeCookie(name: string, value: string): void {
+  if (typeof document === "undefined") return;
+  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=31536000; SameSite=Lax`;
+}
+
 function subscribePreferences(callback: () => void): () => void {
   window.addEventListener("storage", callback);
   window.addEventListener(PREF_EVENT, callback);
@@ -53,7 +66,7 @@ function subscribePreferences(callback: () => void): () => void {
 
 function getThemeSnapshot(): ThemeMode {
   try {
-    const v = window.localStorage.getItem(THEME_KEY);
+    const v = window.localStorage.getItem(THEME_KEY) ?? readCookie(THEME_KEY);
     return v === "light" ? "light" : "dark";
   } catch {
     return "dark";
@@ -62,7 +75,7 @@ function getThemeSnapshot(): ThemeMode {
 
 function getLocaleSnapshot(): Locale {
   try {
-    const v = window.localStorage.getItem(LOCALE_KEY);
+    const v = window.localStorage.getItem(LOCALE_KEY) ?? readCookie(LOCALE_KEY);
     return v === "en" ? "en" : "fa";
   } catch {
     return "fa";
@@ -81,11 +94,13 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    writeCookie(THEME_KEY, theme);
   }, [theme]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = locale === "fa" ? "rtl" : "ltr";
+    writeCookie(LOCALE_KEY, locale);
   }, [locale]);
 
   useEffect(() => {
@@ -102,6 +117,7 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
   const setTheme = useCallback((next: ThemeMode) => {
     try {
       window.localStorage.setItem(THEME_KEY, next);
+      writeCookie(THEME_KEY, next);
       window.dispatchEvent(new Event(PREF_EVENT));
     } catch {
       // Ignore storage restrictions
@@ -115,6 +131,7 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
   const setLocale = useCallback((next: Locale) => {
     try {
       window.localStorage.setItem(LOCALE_KEY, next);
+      writeCookie(LOCALE_KEY, next);
       window.dispatchEvent(new Event(PREF_EVENT));
     } catch {
       // Ignore storage restrictions
@@ -125,15 +142,17 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
     setLocale(getLocaleSnapshot() === "fa" ? "en" : "fa");
   }, [setLocale]);
 
+  const t = useCallback((fa: string, en: string) => (locale === "fa" ? fa : en), [locale]);
+
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const pushToast = useCallback((toast: Omit<ToastItem, "id">) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
     window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
+      setToasts((prev) => prev.filter((item) => item.id !== id));
     }, 4500);
   }, []);
 
@@ -143,6 +162,7 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
       locale,
       dir: locale === "fa" ? "rtl" : "ltr",
       dict: DICTIONARIES[locale],
+      t,
       setTheme,
       toggleTheme,
       setLocale,
@@ -151,7 +171,7 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
       commandOpen,
       setCommandOpen,
     }),
-    [theme, locale, setTheme, toggleTheme, setLocale, toggleLocale, pushToast, commandOpen],
+    [theme, locale, t, setTheme, toggleTheme, setLocale, toggleLocale, pushToast, commandOpen],
   );
 
   return (
@@ -216,7 +236,7 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
-                aria-label="Dismiss notification"
+                aria-label={locale === "fa" ? "بستن اعلان" : "Dismiss notification"}
                 className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-3.5 w-3.5" />

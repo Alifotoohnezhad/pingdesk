@@ -2,112 +2,196 @@
 
 import React from "react";
 import Link from "next/link";
-import { CheckCircle2, Lock, MailCheck, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, Globe, Moon, Sun } from "lucide-react";
 import { PingDeskLogo } from "@/components/brand/PingDeskLogo";
 import { useApp } from "@/components/providers/AppProviders";
 
 /**
- * Shared Split-Screen Shell for Email + OTP Authentication Flows.
+ * Shared Centered Frosted-Glass Split Shell for Email + OTP Authentication Flows.
  * Strictly NO social OAuth buttons and NO SMS/phone fields.
  */
 export function AuthShell({
   title,
   subtitle,
+  authMode = "login",
+  headerSlot,
+  brandHeadline,
+  brandDescription,
   children,
 }: {
-  readonly title: string;
-  readonly subtitle: string;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly authMode?: "login" | "register";
+  readonly headerSlot?: React.ReactNode;
+  readonly brandHeadline?: React.ReactNode;
+  readonly brandDescription?: string;
   readonly children: React.ReactNode;
 }) {
-  const { dict } = useApp();
+  const { dict, locale, theme, toggleLocale, toggleTheme, t } = useApp();
+
+  const resolvedBrandHeadline =
+    brandHeadline ??
+    (authMode === "register" ? (
+      <>
+        {t("راه‌اندازی سریع تیم،", "Launch Your Team,")}
+        <br />
+        {t("پشتیبانی حرفه‌ای.", "Support in Seconds.")}
+      </>
+    ) : (
+      <>
+        {t("ورود امن دو مرحله‌ای،", "Two-Step Secure Login,")}
+        <br />
+        {t("پاسخ‌گویی در لحظه.", "Instant Support.")}
+      </>
+    ));
+
+  const resolvedBrandDesc =
+    brandDescription ??
+    (authMode === "register"
+      ? t(
+          "تنها در چند ثانیه حساب کاربری بسازید، ویجت اختصاصی سایت را تنظیم کنید و پاسخ‌گویی زنده را آغاز کنید.",
+          "Create your workspace in seconds, customize your isolated chat widget, and start answering live chats.",
+        )
+      : t(
+          "حساب تیمی شما با تایید کد یک‌بارمصرف ۶ رقمی ایمیل محافظت می‌شود تا مکالمات مشتریان همیشه امن بماند.",
+          "Your team workspace is protected by single-use 6-digit HMAC Email OTP so customer conversations stay safe.",
+        ));
+
+  const securityHighlights = [
+    t(
+      "ثبت‌نام سریع و انتقال مستقیم به ورود امن",
+      "Fast onboarding directly into verified two-step sign-in",
+    ),
+    t(
+      "ارسال کد تایید ۶ رقمی به ایمیل با اعتبار ۵ دقیقه",
+      "6-digit Email OTP verification with strict 5-minute TTL",
+    ),
+    t(
+      "بازیابی رمز عبور امن در ۳ مرحله",
+      "Secure 3-step password recovery with global session revoke",
+    ),
+  ];
 
   return (
-    <div className="grid min-h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)] lg:grid-cols-12">
-      {/* Form Column */}
-      <div className="flex flex-col justify-between p-6 sm:p-10 lg:col-span-6 xl:col-span-5">
-        <div className="flex items-center justify-between">
-          <Link href="/">
-            <PingDeskLogo size={32} showWordmark />
-          </Link>
+    <div
+      data-auth-mode={authMode}
+      className="pd-auth-scene relative flex min-h-dvh flex-col items-center justify-center overflow-x-clip px-4 py-8 text-[var(--text-primary)] sm:px-6"
+    >
+      {/* Ambient Obsidian + Electric Indigo Architectural Background */}
+      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+        <div className="pd-auth-grid absolute inset-0" />
+        <div className="pd-auth-beam absolute -inset-[20%]" />
+        <div className="pd-auth-orb pd-auth-orb-1 absolute -top-[110px] right-[10%] h-[460px] w-[460px]" />
+        <div className="pd-auth-orb pd-auth-orb-2 absolute -bottom-[120px] left-[8%] h-[400px] w-[400px]" />
+        <div className="pd-auth-orb pd-auth-orb-3 absolute top-[42%] left-[46%] h-[300px] w-[300px]" />
+      </div>
+
+      {/* Top Glass Utility Bar */}
+      <div className="relative z-10 mb-5 flex w-full max-w-[940px] flex-wrap items-center justify-between gap-2">
+        <Link
+          href="/"
+          className="pd-auth-control inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium"
+        >
+          <ArrowRight className="h-3.5 w-3.5 ltr:rotate-180" />
+          <span>{t("بازگشت به صفحه اصلی", "Back to Home")}</span>
+        </Link>
+
+        <div className="flex items-center gap-2">
           <Link
             href="/install"
-            className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            className="pd-auth-control inline-flex h-9 items-center px-3 text-xs font-medium"
           >
             {dict.nav.installGuide}
           </Link>
-        </div>
-
-        <div className="mx-auto my-10 w-full max-w-md">
-          <h1 className="text-2xl font-extrabold text-[var(--text-primary)]">{title}</h1>
-          <p className="mt-2 text-sm leading-relaxed text-[var(--text-muted)]">{subtitle}</p>
-          <div className="mt-7">{children}</div>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--success-fg)]" />
-          <span>{dict.auth.securityNote}</span>
-        </div>
-      </div>
-
-      {/* Product Security Visual Panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden border-s border-[var(--border-default)] bg-[#0C0F18] p-12 text-white lg:col-span-6 lg:flex xl:col-span-7">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(99,102,241,0.28),transparent_55%),radial-gradient(circle_at_80%_80%,rgba(34,211,238,0.16),transparent_50%)]"
-        />
-
-        <div className="relative z-10">
-          <span className="inline-flex items-center gap-2 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-3 py-1 text-xs font-medium text-indigo-200">
-            <Lock className="h-3.5 w-3.5" />
-            معماری امنیتی Zero-Trust
-          </span>
-          <h2 className="mt-6 max-w-lg text-3xl leading-snug font-extrabold">
-            هر ورود با کد یک‌بارمصرف ایمیلی و توکن سرور-محور محافظت می‌شود
-          </h2>
-          <p className="mt-4 max-w-lg text-sm leading-relaxed text-slate-300">
-            پیش از تأیید کد ۶ رقمی ارسال‌شده به ایمیل، هیچ نشست (Session) فعالی برای دسترسی به
-            داده‌های تیم یا گفتگوها صادر نمی‌شود.
-          </p>
-        </div>
-
-        <div className="relative z-10 grid max-w-xl gap-4 sm:grid-cols-2">
-          {[
-            {
-              icon: MailCheck,
-              title: "کد ۶ رقمی HMAC-SHA256",
-              desc: "یک‌بارمصرف، انقضای ۵ دقیقه‌ای، حداکثر ۵ تلاش و مصرف اتمیک در PostgreSQL.",
-            },
-            {
-              icon: ShieldCheck,
-              title: "ایزوله‌سازی کامل Multi-Tenant",
-              desc: "سیاست‌های سخت‌گیرانه RLS روی دیتابیس، کانال‌های Realtime و فایل‌های پیوست.",
-            },
-          ].map((card) => {
-            const Icon = card.icon;
-            return (
-              <div
-                key={card.title}
-                className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur-md"
-              >
-                <Icon className="mb-2.5 h-5 w-5 text-indigo-300" />
-                <h3 className="text-sm font-bold text-white">{card.title}</h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-300">{card.desc}</p>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="relative z-10 flex items-center gap-6 text-xs text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-            بدون ذخیره توکن در localStorage
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-            محافظت CSRF و Rate-Limit توزیع‌شده
-          </span>
+          <button
+            type="button"
+            onClick={toggleLocale}
+            aria-label={dict.common.language}
+            className="pd-auth-control inline-flex h-9 cursor-pointer items-center gap-1.5 px-3 text-xs font-semibold"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            <span>{locale === "fa" ? "EN" : "FA"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? dict.common.lightMode : dict.common.darkMode}
+            className="pd-auth-control inline-flex h-9 w-9 cursor-pointer items-center justify-center"
+          >
+            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
         </div>
       </div>
+
+      {/* Centered Frosted Glass Split Card */}
+      <main className="pd-auth-glass-card relative z-10 grid w-full max-w-[940px] grid-cols-1 md:grid-cols-12">
+        {/* Form Column */}
+        <section className="flex flex-col justify-center p-6 sm:p-9 md:col-span-6">
+          {headerSlot}
+          {title ? (
+            <div className="mb-6">
+              <h1 className="text-xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+                {title}
+              </h1>
+              {subtitle ? (
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
+                  {subtitle}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {children}
+        </section>
+
+        {/* Brand & Security Visual Column */}
+        <aside className="pd-auth-brand-pane relative flex flex-col justify-between gap-8 p-6 sm:p-9 md:col-span-6">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-12 inset-is-8 h-44 w-44 rounded-full bg-[#6366F1]/20 blur-3xl"
+          />
+
+          <div className="relative z-10 flex items-center gap-3.5">
+            <div className="shrink-0 rounded-2xl shadow-[0_12px_34px_-4px_rgba(99,102,241,0.65)]">
+              <PingDeskLogo size={46} />
+            </div>
+            <div>
+              <p className="text-lg font-extrabold tracking-tight text-[var(--text-primary)]">
+                PingDesk
+              </p>
+              <p className="text-xs text-[var(--text-muted)]">
+                {t("پشتیبانی زنده و هوشمند", "Smart Real-Time Support")}
+              </p>
+            </div>
+          </div>
+
+          <div className="relative z-10 space-y-3 transition-all duration-300">
+            <h2 className="text-2xl leading-[1.42] font-extrabold text-[var(--text-primary)] sm:text-[28px]">
+              {resolvedBrandHeadline}
+            </h2>
+            <p className="text-xs leading-relaxed text-[var(--text-muted)] sm:text-[13px]">
+              {resolvedBrandDesc}
+            </p>
+          </div>
+
+          <ul className="relative z-10 space-y-3 text-xs text-[var(--text-secondary)] sm:text-[13px]">
+            {securityHighlights.map((item) => (
+              <li key={item} className="flex items-center gap-3">
+                <span
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+                  style={{
+                    background: "var(--auth-check-bg)",
+                    border: "1px solid var(--auth-check-border)",
+                    color: "var(--auth-check-fg)",
+                  }}
+                >
+                  <Check className="h-3.5 w-3.5 stroke-[3]" />
+                </span>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      </main>
     </div>
   );
 }

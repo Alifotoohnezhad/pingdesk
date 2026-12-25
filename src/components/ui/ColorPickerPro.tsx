@@ -11,6 +11,7 @@ import {
   rgbToHex,
   rgbToHsl,
 } from "@/lib/utils/color";
+import { useApp } from "@/components/providers/AppProviders";
 import { Badge } from "@/components/ui/DataDisplay";
 import { SegmentedControl } from "@/components/ui/FormControls";
 
@@ -38,6 +39,7 @@ export function ColorPickerPro({
   readonly onChangeHex: (nextHex: string) => void;
   readonly onChangeOpacity: (nextOpacity: number) => void;
 }) {
+  const { t } = useApp();
   const [mode, setMode] = useState<"hex" | "rgb" | "hsl">("hex");
   const [hexDraft, setHexDraft] = useState(hex);
 
@@ -59,7 +61,7 @@ export function ColorPickerPro({
         <div className="flex items-center gap-2">
           <Pipette className="h-4 w-4 text-[var(--primary-soft-fg)]" />
           <span className="text-xs font-bold text-[var(--text-primary)]">
-            انتخابگر رنگ حرفه‌ای (HEX / RGB / HSL)
+            {t("انتخابگر رنگ حرفه‌ای (HEX / RGB / HSL)", "Pro Color Picker (HEX / RGB / HSL)")}
           </span>
         </div>
         <SegmentedControl
@@ -164,7 +166,7 @@ export function ColorPickerPro({
       {/* Opacity Slider */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between text-xs">
-          <span className="text-[var(--text-secondary)]">شفافیت (Opacity)</span>
+          <span className="text-[var(--text-secondary)]">{t("شفافیت (Opacity)", "Opacity")}</span>
           <span className="font-mono text-[var(--text-primary)]">{opacity}%</span>
         </div>
         <input
@@ -201,7 +203,9 @@ export function ColorPickerPro({
 
       {/* WCAG Contrast Indicator */}
       <div className="flex items-center justify-between rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
-        <span className="text-[var(--text-muted)]">کنتراست خودکار متن ({autoFg})</span>
+        <span className="text-[var(--text-muted)]">
+          {t(`کنتراست خودکار متن (${autoFg})`, `Auto text contrast (${autoFg})`)}
+        </span>
         <Badge tone={wcagPass ? "success" : "warning"}>
           {ratio}:1 {wcagPass ? "WCAG AA" : "Low"}
         </Badge>

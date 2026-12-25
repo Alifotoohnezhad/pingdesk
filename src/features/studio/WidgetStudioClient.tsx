@@ -23,9 +23,15 @@ import type { WidgetConfigDto } from "@/lib/validation/schemas";
 
 interface VersionEntry {
   readonly version: number;
-  readonly timestamp: string;
+  readonly timestampFa: string;
+  readonly timestampEn: string;
   readonly snapshot: WidgetConfigDto;
 }
+
+const DEFAULT_HEADER_FA = "پشتیبانی آنلاین سایت";
+const DEFAULT_HEADER_EN = "Live Site Support";
+const DEFAULT_WELCOME_FA = "سلام 👋 هر سوالی دارید بپرسید؛ تیم ما در کمتر از یک دقیقه پاسخ می‌دهد.";
+const DEFAULT_WELCOME_EN = "Hi 👋 Ask us anything — our team typically replies in under a minute.";
 
 const INITIAL_CONFIG: WidgetConfigDto = {
   brandHex: "#4F46E5",
@@ -36,8 +42,8 @@ const INITIAL_CONFIG: WidgetConfigDto = {
   offsetX: 20,
   offsetY: 20,
   borderRadius: 22,
-  headerTitle: "پشتیبانی آنلاین سایت",
-  welcomeMessage: "سلام 👋 هر سوالی دارید بپرسید؛ تیم ما در کمتر از یک دقیقه پاسخ می‌دهد.",
+  headerTitle: DEFAULT_HEADER_FA,
+  welcomeMessage: DEFAULT_WELCOME_FA,
   enableDeptRouting: true,
   enableOfflineForm: true,
   enableAttachments: true,
@@ -52,14 +58,34 @@ export function WidgetStudioClient({
   readonly workspaceSlug: string;
   readonly siteId: string;
 }) {
-  const { pushToast } = useApp();
+  const { locale, t, pushToast } = useApp();
+  const isFa = locale === "fa";
+
   const [config, setConfig] = useState<WidgetConfigDto>(INITIAL_CONFIG);
+  const [headerTouched, setHeaderTouched] = useState(false);
+  const [welcomeTouched, setWelcomeTouched] = useState(false);
   const [hostBg, setHostBg] = useState<"dark" | "light">("dark");
   const [previewOnline, setPreviewOnline] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(true);
   const [versions, setVersions] = useState<readonly VersionEntry[]>([
-    { version: 1, timestamp: "امروز ۱۲:۰۰", snapshot: INITIAL_CONFIG },
+    {
+      version: 1,
+      timestampFa: "امروز ۱۲:۰۰",
+      timestampEn: "Today 12:00",
+      snapshot: INITIAL_CONFIG,
+    },
   ]);
+
+  const effectiveHeaderTitle = headerTouched
+    ? config.headerTitle
+    : isFa
+      ? DEFAULT_HEADER_FA
+      : DEFAULT_HEADER_EN;
+  const effectiveWelcomeMessage = welcomeTouched
+    ? config.welcomeMessage
+    : isFa
+      ? DEFAULT_WELCOME_FA
+      : DEFAULT_WELCOME_EN;
 
   const headerBg = hexWithOpacityToRgba(config.brandHex, config.opacity);
   const headerFg = getAutoContrastForeground(config.brandHex);
@@ -67,26 +93,43 @@ export function WidgetStudioClient({
 
   const handlePublish = () => {
     const nextVersion = (versions[0]?.version ?? 0) + 1;
+    const now = new Date();
     setVersions((prev) => [
       {
         version: nextVersion,
-        timestamp: new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }),
-        snapshot: { ...config },
+        timestampFa: now.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }),
+        timestampEn: now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+        snapshot: {
+          ...config,
+          headerTitle: effectiveHeaderTitle,
+          welcomeMessage: effectiveWelcomeMessage,
+        },
       },
       ...prev,
     ]);
     pushToast({
-      title: `نسخه v${nextVersion} ویجت با موفقیت منتشر شد`,
-      description: "تغییرات روی تمام سایت‌های مجاز اعمال می‌شود.",
+      title: t(
+        `نسخه v${nextVersion} ویجت با موفقیت منتشر شد`,
+        `Widget v${nextVersion} published successfully`,
+      ),
+      description: t(
+        "تغییرات روی تمام سایت‌های مجاز اعمال می‌شود.",
+        "Live changes will propagate across all allowed domains.",
+      ),
       variant: "success",
     });
   };
 
   const handleRollback = (v: VersionEntry) => {
     setConfig({ ...v.snapshot });
+    setHeaderTouched(true);
+    setWelcomeTouched(true);
     pushToast({
-      title: `بازگشت به نسخه v${v.version}`,
-      description: "تنظیمات بارگذاری شد. برای اعمال عمومی دکمه انتشار را بزنید.",
+      title: t(`بازگشت به نسخه v${v.version}`, `Restored snapshot v${v.version}`),
+      description: t(
+        "تنظیمات بارگذاری شد. برای اعمال عمومی دکمه انتشار را بزنید.",
+        "Configuration loaded into draft. Click Publish to roll out live.",
+      ),
       variant: "info",
     });
   };
@@ -100,6 +143,7 @@ export function WidgetStudioClient({
             type="button"
             onClick={() => setPreviewOpen((p) => !p)}
             style={style}
+            aria-label={t("باز/بسته کردن چت", "Toggle chat")}
             className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-full shadow-xl transition-transform hover:scale-105"
           >
             <MessageSquare className="h-6 w-6" />
@@ -111,6 +155,7 @@ export function WidgetStudioClient({
             type="button"
             onClick={() => setPreviewOpen((p) => !p)}
             style={style}
+            aria-label={t("باز/بسته کردن چت", "Toggle chat")}
             className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-2xl shadow-xl transition-transform hover:scale-105"
           >
             <MessageSquare className="h-6 w-6" />
@@ -125,7 +170,7 @@ export function WidgetStudioClient({
             className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full px-5 text-xs font-bold shadow-xl transition-transform hover:scale-105"
           >
             <MessageSquare className="h-4 w-4" />
-            <span>گفتگوی آنلاین</span>
+            <span>{t("گفتگوی آنلاین", "Live Chat")}</span>
           </button>
         );
       case "card":
@@ -138,8 +183,10 @@ export function WidgetStudioClient({
           >
             <MessageSquare className="h-5 w-5 shrink-0" />
             <div>
-              <p className="text-xs font-bold">نیاز به راهنمایی دارید؟</p>
-              <p className="text-[10px] opacity-85">پاسخ‌گویی آنلاین در کمتر از ۱ دقیقه</p>
+              <p className="text-xs font-bold">{t("نیاز به راهنمایی دارید؟", "Need help?")}</p>
+              <p className="text-[10px] opacity-85">
+                {t("پاسخ‌گویی آنلاین در کمتر از ۱ دقیقه", "Online replies in under 1 min")}
+              </p>
             </div>
           </button>
         );
@@ -152,11 +199,13 @@ export function WidgetStudioClient({
             className="inline-flex cursor-pointer items-center gap-2 rounded-t-xl px-4 py-2 text-xs font-bold shadow-xl"
           >
             <MessageSquare className="h-4 w-4" />
-            <span>پشتیبانی</span>
+            <span>{t("پشتیبانی", "Support")}</span>
           </button>
         );
     }
   };
+
+  const avatars = isFa ? ["ع", "ن"] : ["A", "N"];
 
   return (
     <div className="space-y-6" data-site={siteId}>
@@ -165,13 +214,17 @@ export function WidgetStudioClient({
           <Breadcrumb
             items={[
               { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-              { label: "استودیو ویجت" },
+              { label: t("استودیو ویجت", "Widget Studio") },
             ]}
           />
-          <h1 className="mt-2 text-2xl font-extrabold">استودیو شخصی‌سازی ویجت چت</h1>
+          <h1 className="mt-2 text-2xl font-extrabold">
+            {t("استودیو شخصی‌سازی ویجت چت", "Chat Widget Customization Studio")}
+          </h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            رنگ برند، مدل دکمه لانچر و ماژول‌های فعال ویجت را تنظیم کنید و پیش از انتشار به صورت
-            زنده ببینید.
+            {t(
+              "رنگ برند، مدل دکمه لانچر و ماژول‌های فعال ویجت را تنظیم کنید و پیش از انتشار به صورت زنده ببینید.",
+              "Configure brand colors, launcher styles, and modular features with real-time preview before publishing.",
+            )}
           </p>
         </div>
 
@@ -179,16 +232,21 @@ export function WidgetStudioClient({
           <Button
             variant="secondary"
             leftIcon={<Save className="h-4 w-4" />}
-            onClick={() => pushToast({ title: "پیش‌نویس ذخیره شد", variant: "info" })}
+            onClick={() =>
+              pushToast({ title: t("پیش‌نویس ذخیره شد", "Draft saved"), variant: "info" })
+            }
           >
-            ذخیره پیش‌نویس
+            {t("ذخیره پیش‌نویس", "Save Draft")}
           </Button>
           <Button
             variant="primary"
             leftIcon={<Sparkles className="h-4 w-4" />}
             onClick={handlePublish}
           >
-            انتشار نسخه v{(versions[0]?.version ?? 0) + 1}
+            {t(
+              `انتشار نسخه v${(versions[0]?.version ?? 0) + 1}`,
+              `Publish v${(versions[0]?.version ?? 0) + 1}`,
+            )}
           </Button>
         </div>
       </div>
@@ -204,45 +262,53 @@ export function WidgetStudioClient({
           />
 
           <Card className="space-y-4 p-4">
-            <h2 className="text-sm font-bold">ظاهر، مدل دکمه و موقعیت</h2>
+            <h2 className="text-sm font-bold">
+              {t("ظاهر، مدل دکمه و موقعیت", "Appearance, Launcher & Position")}
+            </h2>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <p className="mb-1.5 text-xs text-[var(--text-secondary)]">تم پنجره ویجت</p>
+                <p className="mb-1.5 text-xs text-[var(--text-secondary)]">
+                  {t("تم پنجره ویجت", "Widget Theme")}
+                </p>
                 <SegmentedControl
                   size="sm"
                   value={config.widgetTheme}
                   onChange={(widgetTheme) => setConfig((c) => ({ ...c, widgetTheme }))}
                   options={[
-                    { value: "dark", label: "تیره" },
-                    { value: "light", label: "روشن" },
+                    { value: "dark", label: t("تیره", "Dark") },
+                    { value: "light", label: t("روشن", "Light") },
                   ]}
                 />
               </div>
               <div>
-                <p className="mb-1.5 text-xs text-[var(--text-secondary)]">گوشه صفحه</p>
+                <p className="mb-1.5 text-xs text-[var(--text-secondary)]">
+                  {t("گوشه صفحه", "Screen Corner")}
+                </p>
                 <SegmentedControl
                   size="sm"
                   value={config.position}
                   onChange={(position) => setConfig((c) => ({ ...c, position }))}
                   options={[
-                    { value: "end", label: "انتها" },
-                    { value: "start", label: "ابتدا" },
+                    { value: "end", label: t("انتها", "End") },
+                    { value: "start", label: t("ابتدا", "Start") },
                   ]}
                 />
               </div>
             </div>
 
             <div>
-              <p className="mb-2 text-xs text-[var(--text-secondary)]">مدل دکمه لانچر (۵ استایل)</p>
+              <p className="mb-2 text-xs text-[var(--text-secondary)]">
+                {t("مدل دکمه لانچر (۵ استایل)", "Launcher Style (5 presets)")}
+              </p>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                 {(
                   [
-                    { v: "bubble", label: "دایره‌ای" },
-                    { v: "squircle", label: "مربعی" },
-                    { v: "pill", label: "کپسولی" },
-                    { v: "card", label: "کارتی" },
-                    { v: "tab", label: "لبه‌ای" },
+                    { v: "bubble", label: t("دایره‌ای", "Bubble") },
+                    { v: "squircle", label: t("مربعی", "Squircle") },
+                    { v: "pill", label: t("کپسولی", "Pill") },
+                    { v: "card", label: t("کارتی", "Card") },
+                    { v: "tab", label: t("لبه‌ای", "Tab") },
                   ] as const
                 ).map((item) => (
                   <button
@@ -263,47 +329,70 @@ export function WidgetStudioClient({
             </div>
 
             <Input
-              label="عنوان هدر ویجت"
-              value={config.headerTitle}
-              onChange={(e) => setConfig((c) => ({ ...c, headerTitle: e.target.value }))}
+              label={t("عنوان هدر ویجت", "Widget Header Title")}
+              value={effectiveHeaderTitle}
+              onChange={(e) => {
+                setHeaderTouched(true);
+                setConfig((c) => ({ ...c, headerTitle: e.target.value }));
+              }}
             />
             <Textarea
-              label="پیام خوش‌آمدگویی"
-              value={config.welcomeMessage}
-              onChange={(e) => setConfig((c) => ({ ...c, welcomeMessage: e.target.value }))}
+              label={t("پیام خوش‌آمدگویی", "Welcome Message")}
+              value={effectiveWelcomeMessage}
+              onChange={(e) => {
+                setWelcomeTouched(true);
+                setConfig((c) => ({ ...c, welcomeMessage: e.target.value }));
+              }}
             />
           </Card>
 
           {/* 5 Modular ON/OFF Feature Toggles */}
           <Card className="space-y-4 p-4">
-            <h2 className="text-sm font-bold">ماژول‌های قابل فعال/غیرفعال‌سازی</h2>
+            <h2 className="text-sm font-bold">
+              {t("ماژول‌های قابل فعال/غیرفعال‌سازی", "Modular Feature Switches")}
+            </h2>
             <Switch
-              label="مسیریابی دپارتمان‌ها"
-              description="مشتری پیش از شروع چت، بخش مرتبط (فروش، فنی و...) را انتخاب کند"
+              label={t("مسیریابی دپارتمان‌ها", "Department Routing")}
+              description={t(
+                "مشتری پیش از شروع چت، بخش مرتبط (فروش، فنی و...) را انتخاب کند",
+                "Let visitors pick a department before starting a live chat",
+              )}
               checked={config.enableDeptRouting}
               onChange={(enableDeptRouting) => setConfig((c) => ({ ...c, enableDeptRouting }))}
             />
             <Switch
-              label="فرم پیام آفلاین"
-              description="در ساعات غیرکاری فرم ثبت ایمیل و پیام نمایش داده شود"
+              label={t("فرم پیام آفلاین", "Offline Message Form")}
+              description={t(
+                "در ساعات غیرکاری فرم ثبت ایمیل و پیام نمایش داده شود",
+                "Display an email capture form when agents are offline",
+              )}
               checked={config.enableOfflineForm}
               onChange={(enableOfflineForm) => setConfig((c) => ({ ...c, enableOfflineForm }))}
             />
             <Switch
-              label="ارسال فایل و پیوست"
-              description="امکان آپلود امن عکس و PDF با بررسی Magic Bytes"
+              label={t("ارسال فایل و پیوست", "File Attachments")}
+              description={t(
+                "امکان آپلود امن عکس و PDF با بررسی Magic Bytes",
+                "Allow Magic-Bytes validated image and PDF uploads",
+              )}
               checked={config.enableAttachments}
               onChange={(enableAttachments) => setConfig((c) => ({ ...c, enableAttachments }))}
             />
             <Switch
-              label="نمایش آواتار تیم پشتیبانی"
-              description="آواتار کارشناسان آنلاین در هدر ویجت نمایش داده شود"
+              label={t("نمایش آواتار تیم پشتیبانی", "Team Avatars")}
+              description={t(
+                "آواتار کارشناسان آنلاین در هدر ویجت نمایش داده شود",
+                "Show online specialist avatars inside the widget header",
+              )}
               checked={config.enableTeamAvatars}
               onChange={(enableTeamAvatars) => setConfig((c) => ({ ...c, enableTeamAvatars }))}
             />
             <Switch
-              label="نمایش برندینگ Powered by PingDesk"
-              description="در پلن‌های پیشرفته قابل غیرفعال‌سازی است"
+              label={t("نمایش برندینگ Powered by PingDesk", "Show Powered by PingDesk")}
+              description={t(
+                "در پلن‌های پیشرفته قابل غیرفعال‌سازی است",
+                "Optional footer badge removable on higher plans",
+              )}
               checked={config.showBranding}
               onChange={(showBranding) => setConfig((c) => ({ ...c, showBranding }))}
             />
@@ -313,7 +402,7 @@ export function WidgetStudioClient({
           <Card className="space-y-3 p-4">
             <div className="flex items-center gap-2 text-sm font-bold">
               <History className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-              <span>تاریخچه نسخه‌ها و بازگشت (Rollback)</span>
+              <span>{t("تاریخچه نسخه‌ها و بازگشت (Rollback)", "Version History & Rollback")}</span>
             </div>
             <div className="space-y-2">
               {versions.map((v, i) => (
@@ -327,8 +416,10 @@ export function WidgetStudioClient({
                       style={{ backgroundColor: v.snapshot.brandHex }}
                     />
                     <span className="font-mono font-bold">v{v.version}</span>
-                    <span className="text-[var(--text-muted)]">{v.timestamp}</span>
-                    {i === 0 ? <Badge tone="success">منتشرشده</Badge> : null}
+                    <span className="text-[var(--text-muted)]">
+                      {isFa ? v.timestampFa : v.timestampEn}
+                    </span>
+                    {i === 0 ? <Badge tone="success">{t("منتشرشده", "Published")}</Badge> : null}
                   </div>
                   {i > 0 ? (
                     <Button
@@ -337,7 +428,7 @@ export function WidgetStudioClient({
                       leftIcon={<RotateCcw className="h-3 w-3" />}
                       onClick={() => handleRollback(v)}
                     >
-                      بازگشت
+                      {t("بازگشت", "Rollback")}
                     </Button>
                   ) : null}
                 </div>
@@ -349,7 +440,6 @@ export function WidgetStudioClient({
         {/* Realistic Simulated Website Live Preview Column */}
         <div className="lg:col-span-7">
           <div className="sticky inset-bs-6 overflow-hidden rounded-3xl border border-[var(--border-strong)] shadow-2xl">
-            {/* Simulated Browser Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs">
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
@@ -369,7 +459,8 @@ export function WidgetStudioClient({
                   onClick={() => setPreviewOnline((o) => !o)}
                   className="cursor-pointer rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px]"
                 >
-                  حالت تیم: {previewOnline ? "آنلاین 🟢" : "آفلاین 🟠"}
+                  {t("حالت تیم:", "Team:")}{" "}
+                  {previewOnline ? t("آنلاین 🟢", "Online 🟢") : t("آفلاین 🟠", "Offline 🟠")}
                 </button>
                 <button
                   type="button"
@@ -381,19 +472,17 @@ export function WidgetStudioClient({
                   ) : (
                     <Moon className="h-3.5 w-3.5" />
                   )}
-                  {hostBg === "dark" ? "سایت روشن" : "سایت تیره"}
+                  {hostBg === "dark" ? t("سایت روشن", "Light Host") : t("سایت تیره", "Dark Host")}
                 </button>
               </div>
             </div>
 
-            {/* Simulated Customer Website Canvas */}
             <div
               className={[
                 "relative flex min-h-[620px] flex-col justify-between p-6 transition-colors",
                 hostBg === "dark" ? "bg-[#0B0E17] text-slate-200" : "bg-[#F8FAFC] text-slate-800",
               ].join(" ")}
             >
-              {/* Mock Host Site Skeleton */}
               <div className="space-y-4 opacity-45 select-none">
                 <div className="flex items-center justify-between">
                   <div className="h-5 w-28 rounded-lg bg-current opacity-20" />
@@ -412,7 +501,6 @@ export function WidgetStudioClient({
                 </div>
               </div>
 
-              {/* Embedded Widget Live Preview */}
               <div
                 className={[
                   "mt-auto flex flex-col gap-3",
@@ -435,7 +523,7 @@ export function WidgetStudioClient({
                     <div style={{ backgroundColor: headerBg, color: headerFg }} className="p-4">
                       <div className="flex items-center justify-between">
                         <div>
-                          <p className="text-sm font-bold">{config.headerTitle}</p>
+                          <p className="text-sm font-bold">{effectiveHeaderTitle}</p>
                           <p className="mt-0.5 flex items-center gap-1.5 text-[11px] opacity-90">
                             <span
                               className={[
@@ -444,13 +532,13 @@ export function WidgetStudioClient({
                               ].join(" ")}
                             />
                             {previewOnline
-                              ? "کارشناسان آنلاین هستند"
-                              : "تیم در حال حاضر آفلاین است"}
+                              ? t("کارشناسان آنلاین هستند", "Specialists are online")
+                              : t("تیم در حال حاضر آفلاین است", "Team is currently offline")}
                           </p>
                         </div>
                         {config.enableTeamAvatars ? (
                           <div className="flex -space-x-2 rtl:space-x-reverse">
-                            {["ع", "ن"].map((ch) => (
+                            {avatars.map((ch) => (
                               <span
                                 key={ch}
                                 className="flex h-7 w-7 items-center justify-center rounded-full border border-white/40 bg-black/25 text-xs font-bold"
@@ -462,31 +550,35 @@ export function WidgetStudioClient({
                         ) : null}
                       </div>
                       <p className="mt-2 text-xs leading-relaxed opacity-90">
-                        {config.welcomeMessage}
+                        {effectiveWelcomeMessage}
                       </p>
                     </div>
 
                     <div className="space-y-3 p-4">
                       {!previewOnline && config.enableOfflineForm ? (
                         <div className="space-y-2 text-xs">
-                          <p className="font-semibold">فرم پیام آفلاین فعال است:</p>
+                          <p className="font-semibold">
+                            {t("فرم پیام آفلاین فعال است:", "Offline message form active:")}
+                          </p>
                           <div className="h-8 rounded-lg border border-current/15 px-2.5 py-1.5 opacity-60">
-                            ایمیل شما...
+                            {t("ایمیل شما...", "Your email...")}
                           </div>
                           <div className="h-14 rounded-lg border border-current/15 p-2 opacity-60">
-                            متن پیام...
+                            {t("متن پیام...", "Your message...")}
                           </div>
                         </div>
                       ) : config.enableDeptRouting ? (
                         <div className="space-y-2">
-                          <p className="text-[11px] font-semibold opacity-70">دپارتمان‌های فعال:</p>
+                          <p className="text-[11px] font-semibold opacity-70">
+                            {t("دپارتمان‌های فعال:", "Active departments:")}
+                          </p>
                           {[
-                            { e: "💼", t: "فروش و مشاوره خرید" },
-                            { e: "🛠️", t: "پشتیبانی فنی و باگ" },
-                            { e: "💳", t: "امور مالی و فاکتور" },
+                            { e: "💼", label: t("فروش و مشاوره خرید", "Sales & Pre-Purchase") },
+                            { e: "🛠️", label: t("پشتیبانی فنی و باگ", "Technical Support & Bugs") },
+                            { e: "💳", label: t("امور مالی و فاکتور", "Billing & Invoices") },
                           ].map((d) => (
                             <div
-                              key={d.t}
+                              key={d.label}
                               className={[
                                 "flex items-center justify-between rounded-xl border px-3 py-2 text-xs",
                                 isWidgetDark
@@ -495,7 +587,7 @@ export function WidgetStudioClient({
                               ].join(" ")}
                             >
                               <span>
-                                {d.e} {d.t}
+                                {d.e} {d.label}
                               </span>
                               <CheckCircle2 className="h-3.5 w-3.5 opacity-50" />
                             </div>
@@ -508,7 +600,10 @@ export function WidgetStudioClient({
                             isWidgetDark ? "bg-[#171B26]" : "bg-[#F1F5F9]",
                           ].join(" ")}
                         >
-                          سلام! گفتگوی مستقیم بدون انتخاب دپارتمان فعال است.
+                          {t(
+                            "سلام! گفتگوی مستقیم بدون انتخاب دپارتمان فعال است.",
+                            "Hello! Direct live chat without department routing is active.",
+                          )}
                         </div>
                       )}
                     </div>
@@ -524,7 +619,9 @@ export function WidgetStudioClient({
                       {config.enableAttachments ? (
                         <Paperclip className="h-4 w-4 opacity-60" />
                       ) : null}
-                      <span className="flex-1 text-xs opacity-50">پیام خود را بنویسید...</span>
+                      <span className="flex-1 text-xs opacity-50">
+                        {t("پیام خود را بنویسید...", "Write a message...")}
+                      </span>
                       <span
                         style={{ backgroundColor: config.brandHex, color: headerFg }}
                         className="flex h-7 w-7 items-center justify-center rounded-lg"

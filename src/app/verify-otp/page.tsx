@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 function VerifyOtpForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const { dict, locale, pushToast } = useApp();
+  const { dict, locale, t, pushToast } = useApp();
   const maskedEmail = params.get("email") ?? "";
 
   const [digits, setDigits] = useState<string[]>(["", "", "", "", "", ""]);
@@ -57,7 +57,7 @@ function VerifyOtpForm() {
     e.preventDefault();
     setError(null);
     if (!/^\d{6}$/.test(code)) {
-      setError("لطفاً هر ۶ رقم کد تأیید را به درستی وارد کنید.");
+      setError(t("لطفاً هر ۶ رقم کد تأیید را به درستی وارد کنید.", "Please enter all 6 digits."));
       return;
     }
 
@@ -73,14 +73,17 @@ function VerifyOtpForm() {
         error?: { message?: string };
       };
       if (!res.ok || !data.success) {
-        setError(data.error?.message ?? "کد واردشده نادرست یا منقضی شده است.");
+        setError(
+          data.error?.message ??
+            t("کد واردشده نادرست یا منقضی شده است.", "Invalid or expired verification code."),
+        );
         return;
       }
 
-      pushToast({ title: "ورود با موفقیت تأیید شد", variant: "success" });
+      pushToast({ title: t("ورود با موفقیت تأیید شد", "Sign-in verified"), variant: "success" });
       router.push("/onboarding");
     } catch {
-      setError("خطا در ارتباط با سرور.");
+      setError(t("خطا در ارتباط با سرور.", "Server connection error."));
     } finally {
       setLoading(false);
     }
@@ -97,15 +100,24 @@ function VerifyOtpForm() {
       });
       const data = (await res.json()) as { success?: boolean; error?: { message?: string } };
       if (!res.ok || !data.success) {
-        setError(data.error?.message ?? "امکان ارسال مجدد کد وجود ندارد.");
+        setError(
+          data.error?.message ??
+            t("امکان ارسال مجدد کد وجود ندارد.", "Unable to resend verification code."),
+        );
         return;
       }
       setCooldown(60);
       setDigits(["", "", "", "", "", ""]);
       inputsRef.current[0]?.focus();
-      pushToast({ title: "کد جدید ارسال شد و کد قبلی باطل گردید", variant: "info" });
+      pushToast({
+        title: t(
+          "کد جدید ارسال شد و کد قبلی باطل گردید",
+          "New code sent and previous code invalidated",
+        ),
+        variant: "info",
+      });
     } catch {
-      setError("خطا در ارسال مجدد کد.");
+      setError(t("خطا در ارسال مجدد کد.", "Failed to resend code."));
     } finally {
       setResending(false);
     }
@@ -167,10 +179,12 @@ function VerifyOtpForm() {
             className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--primary-soft-fg)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            {cooldown > 0 ? `ارسال مجدد تا ${cooldown} ثانیه` : dict.auth.resendBtn}
+            {cooldown > 0
+              ? t(`ارسال مجدد تا ${cooldown} ثانیه`, `Resend in ${cooldown}s`)
+              : dict.auth.resendBtn}
           </button>
           <Link href="/login" className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-            تغییر ایمیل
+            {t("تغییر ایمیل", "Change email")}
           </Link>
         </div>
       </form>

@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { AlertTriangle, ChevronLeft, Upload } from "lucide-react";
+import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 
 export type BadgeTone = "primary" | "neutral" | "success" | "warning" | "danger" | "info";
@@ -225,7 +226,7 @@ export function EmptyState({
 }
 
 export function ErrorState({
-  title = "خطایی رخ داد",
+  title,
   description,
   onRetry,
 }: {
@@ -233,14 +234,17 @@ export function ErrorState({
   readonly description: string;
   readonly onRetry?: () => void;
 }) {
+  const { t } = useApp();
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-6 py-8 text-center">
       <AlertTriangle className="mb-2 h-8 w-8 text-[var(--danger-fg)]" />
-      <h3 className="text-sm font-bold text-[var(--danger-fg)]">{title}</h3>
+      <h3 className="text-sm font-bold text-[var(--danger-fg)]">
+        {title ?? t("خطایی رخ داد", "Something went wrong")}
+      </h3>
       <p className="mt-1 max-w-md text-xs text-[var(--text-secondary)]">{description}</p>
       {onRetry ? (
         <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
-          تلاش مجدد
+          {t("تلاش مجدد", "Retry")}
         </Button>
       ) : null}
     </div>
@@ -250,16 +254,27 @@ export function ErrorState({
 export function FileUploadDropzone({
   onFilesSelected,
   accept = ".png,.jpg,.jpeg,.webp,.pdf,.txt",
-  label = "فایل را بکشید و رها کنید یا کلیک کنید",
-  hint = "PNG, JPG, WebP, PDF, TXT — حداکثر ۵ مگابایت (اعتبارسنجی Magic Bytes)",
+  label,
+  hint,
 }: {
   readonly onFilesSelected: (files: File[]) => void;
   readonly accept?: string;
   readonly label?: string;
   readonly hint?: string;
 }) {
+  const { t } = useApp();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
+
+  const resolvedLabel =
+    label ??
+    t("فایل را بکشید و رها کنید یا کلیک کنید", "Drag & drop files here or click to browse");
+  const resolvedHint =
+    hint ??
+    t(
+      "PNG, JPG, WebP, PDF, TXT — حداکثر ۵ مگابایت (اعتبارسنجی Magic Bytes)",
+      "PNG, JPG, WebP, PDF, TXT — up to 5MB (Magic Bytes validated)",
+    );
 
   return (
     <div
@@ -295,8 +310,8 @@ export function FileUploadDropzone({
         }}
       />
       <Upload className="h-5 w-5 text-[var(--primary-soft-fg)]" />
-      <p className="text-xs font-medium text-[var(--text-primary)]">{label}</p>
-      <p className="text-[11px] text-[var(--text-muted)]">{hint}</p>
+      <p className="text-xs font-medium text-[var(--text-primary)]">{resolvedLabel}</p>
+      <p className="text-[11px] text-[var(--text-muted)]">{resolvedHint}</p>
     </div>
   );
 }

@@ -13,10 +13,12 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
+  Moon,
   Palette,
   Search,
   Settings,
   Shield,
+  Sun,
   Users,
   Wrench,
 } from "lucide-react";
@@ -28,7 +30,7 @@ import { CommandMenu, type CommandItem } from "@/components/ui/Overlays";
 export interface DashboardShellProps {
   readonly workspaceSlug?: string;
   readonly siteId?: string;
-  readonly userName?: string;
+  readonly userName?: string | undefined;
   readonly userEmail?: string;
   readonly children: React.ReactNode;
   readonly fullBleed?: boolean;
@@ -37,14 +39,26 @@ export interface DashboardShellProps {
 export function DashboardShell({
   workspaceSlug = "acme",
   siteId = "default-site",
-  userName = "علی فتوحی",
+  userName,
   userEmail = "admin@pingdesk.app",
   children,
   fullBleed = false,
 }: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { dict, commandOpen, setCommandOpen, pushToast } = useApp();
+  const {
+    dict,
+    locale,
+    theme,
+    toggleLocale,
+    toggleTheme,
+    t,
+    commandOpen,
+    setCommandOpen,
+    pushToast,
+  } = useApp();
+
+  const resolvedUserName = userName ?? t("علی فتوحی", "Ali Fotoohi");
 
   const navItems = useMemo(
     () => [
@@ -57,7 +71,7 @@ export function DashboardShell({
         label: dict.nav.inbox,
         href: `/w/${workspaceSlug}/s/${siteId}/inbox`,
         icon: Inbox,
-        badge: "Live",
+        badge: t("زنده", "Live"),
       },
       {
         label: dict.nav.studio,
@@ -80,7 +94,7 @@ export function DashboardShell({
         icon: Wrench,
       },
     ],
-    [dict, workspaceSlug, siteId],
+    [dict, t, workspaceSlug, siteId],
   );
 
   const workspaceNavItems = useMemo(
@@ -99,33 +113,33 @@ export function DashboardShell({
       ...navItems.map((n) => ({
         id: n.href,
         label: n.label,
-        group: "سایت فعال",
+        group: t("سایت فعال", "Active Site"),
         icon: <n.icon className="h-4 w-4" />,
         onSelect: () => router.push(n.href),
       })),
       ...workspaceNavItems.map((n) => ({
         id: n.href,
         label: n.label,
-        group: "فضای کاری",
+        group: t("فضای کاری", "Workspace"),
         icon: <n.icon className="h-4 w-4" />,
         onSelect: () => router.push(n.href),
       })),
       {
         id: "/settings/profile",
         label: dict.nav.profile,
-        group: "حساب کاربری",
+        group: t("حساب کاربری", "Account"),
         icon: <Settings className="h-4 w-4" />,
         onSelect: () => router.push("/settings/profile"),
       },
       {
         id: "/settings/security/mfa",
         label: dict.nav.security,
-        group: "امنیت",
+        group: t("امنیت", "Security"),
         icon: <Shield className="h-4 w-4" />,
         onSelect: () => router.push("/settings/security/mfa"),
       },
     ],
-    [navItems, workspaceNavItems, dict, router],
+    [navItems, workspaceNavItems, dict, t, router],
   );
 
   const handleLogout = async () => {
@@ -134,7 +148,10 @@ export function DashboardShell({
     } catch {
       // Proceed to login redirect cleanly
     }
-    pushToast({ title: "با موفقیت از حساب خارج شدید", variant: "info" });
+    pushToast({
+      title: t("با موفقیت از حساب خارج شدید", "Signed out successfully"),
+      variant: "info",
+    });
     router.push("/login");
   };
 
@@ -175,7 +192,7 @@ export function DashboardShell({
         >
           <div className="space-y-1">
             <p className="px-2.5 pb-1 text-[11px] font-semibold text-[var(--text-muted)]">
-              پشتیبانی سایت
+              {t("پشتیبانی سایت", "Site Support")}
             </p>
             {navItems.map((item) => {
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -184,6 +201,7 @@ export function DashboardShell({
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={active ? "page" : undefined}
                   className={[
                     "flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-all",
                     active
@@ -203,7 +221,7 @@ export function DashboardShell({
 
           <div className="space-y-1">
             <p className="px-2.5 pb-1 text-[11px] font-semibold text-[var(--text-muted)]">
-              مدیریت فضای کاری
+              {t("مدیریت فضای کاری", "Workspace Management")}
             </p>
             {workspaceNavItems.map((item) => {
               const active = pathname === item.href;
@@ -212,10 +230,11 @@ export function DashboardShell({
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={active ? "page" : undefined}
                   className={[
                     "flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-all",
                     active
-                      ? "bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]"
+                      ? "bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)] ring-1 ring-[var(--primary-soft-border)]"
                       : "text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
                   ].join(" ")}
                 >
@@ -227,13 +246,37 @@ export function DashboardShell({
           </div>
         </nav>
 
+        {/* Quick Language & Theme Switcher inside Support Panel */}
+        <div className="flex items-center gap-2 border-t border-[var(--border-default)] px-3 pt-3">
+          <button
+            type="button"
+            onClick={toggleLocale}
+            aria-label={dict.common.language}
+            className="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <Globe className="h-3.5 w-3.5 text-[var(--primary-soft-fg)]" />
+            <span>{locale === "fa" ? "English (EN)" : "فارسی (FA)"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? dict.common.lightMode : dict.common.darkMode}
+            title={theme === "dark" ? dict.common.lightMode : dict.common.darkMode}
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+
         {/* Clean User Profile Card (Clicking navigates to /settings/profile; inline Logout button) */}
-        <div className="border-t border-[var(--border-default)] p-3">
+        <div className="p-3">
           <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-2.5 transition-colors hover:border-[var(--border-strong)]">
             <Link href="/settings/profile" className="flex min-w-0 flex-1 items-center gap-2.5">
-              <Avatar name={userName} status="online" size="sm" />
+              <Avatar name={resolvedUserName} status="online" size="sm" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-bold text-[var(--text-primary)]">{userName}</p>
+                <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                  {resolvedUserName}
+                </p>
                 <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
                   {userEmail}
                 </p>
@@ -259,12 +302,29 @@ export function DashboardShell({
           <Link href={`/w/${workspaceSlug}`}>
             <PingDeskLogo size={30} showWordmark />
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleLocale}
+              aria-label={dict.common.language}
+              className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-secondary)]"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>{locale === "fa" ? "EN" : "FA"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? dict.common.lightMode : dict.common.darkMode}
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+            >
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
-              aria-label="Search"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+              aria-label={dict.common.search}
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
             >
               <Search className="h-4 w-4" />
             </button>
@@ -276,7 +336,7 @@ export function DashboardShell({
               <Bell className="h-4 w-4" />
             </Link>
             <Link href="/settings/profile" aria-label={dict.nav.profile}>
-              <Avatar name={userName} status="online" size="sm" />
+              <Avatar name={resolvedUserName} status="online" size="sm" />
             </Link>
           </div>
         </header>
@@ -317,6 +377,7 @@ export function DashboardShell({
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 className={[
                   "flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[10px] font-medium transition-colors",
                   active ? "text-[var(--primary-soft-fg)]" : "text-[var(--text-muted)]",

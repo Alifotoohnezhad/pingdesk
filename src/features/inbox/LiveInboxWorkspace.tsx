@@ -21,192 +21,230 @@ import type {
   InboxMacro,
   InboxMessage,
 } from "@/features/inbox/types";
-import type { ConversationPriority, ConversationStatus } from "@/types/domain";
+import type { ConversationPriority, ConversationStatus, Locale } from "@/types/domain";
 
-const INITIAL_AGENTS: readonly InboxAgent[] = [
-  { id: "ag-1", name: "علی فتوحی", role: "OWNER", online: true },
-  { id: "ag-2", name: "نگار رضایی", role: "SUPERVISOR", online: true },
-  { id: "ag-3", name: "سهیل کریمی", role: "AGENT", online: false },
-];
+function getLocalizedAgents(locale: Locale): readonly InboxAgent[] {
+  const isFa = locale === "fa";
+  return [
+    { id: "ag-1", name: isFa ? "علی فتوحی" : "Ali Fotoohi", role: "OWNER", online: true },
+    { id: "ag-2", name: isFa ? "نگار رضایی" : "Negar Rezaei", role: "SUPERVISOR", online: true },
+    { id: "ag-3", name: isFa ? "سهیل کریمی" : "Soheil Karimi", role: "AGENT", online: false },
+  ];
+}
 
-const INITIAL_MACROS: readonly InboxMacro[] = [
-  {
-    id: "mac-1",
-    shortcut: "salam",
-    title: "خوش‌آمدگویی سریع",
-    body: "سلام وقت بخیر 👋 ممنون از تماس شما. همین الآن در حال بررسی موضوع هستم.",
-    scope: "SHARED",
-  },
-  {
-    id: "mac-2",
-    shortcut: "install",
-    title: "لینک راهنمای نصب ویجت",
-    body: "برای نصب ویجت فقط کافیست تگ <script> اختصاصی سایت خود را در بخش <head> یا layout قرار دهید.",
-    scope: "SHARED",
-  },
-  {
-    id: "mac-3",
-    shortcut: "resolved",
-    title: "بستن محترمانه گفتگو",
-    body: "خوشحالیم مشکل برطرف شد! هر زمان سوال دیگری داشتید در خدمتتان هستیم.",
-    scope: "PERSONAL",
-  },
-];
+function getLocalizedMacros(locale: Locale): readonly InboxMacro[] {
+  const isFa = locale === "fa";
+  return [
+    {
+      id: "mac-1",
+      shortcut: "salam",
+      title: isFa ? "خوش‌آمدگویی سریع" : "Quick Greeting",
+      body: isFa
+        ? "سلام وقت بخیر 👋 ممنون از تماس شما. همین الآن در حال بررسی موضوع هستم."
+        : "Hi there 👋 Thanks for reaching out! I'm looking into this for you right now.",
+      scope: "SHARED",
+    },
+    {
+      id: "mac-2",
+      shortcut: "install",
+      title: isFa ? "لینک راهنمای نصب ویجت" : "Widget Install Guide",
+      body: isFa
+        ? "برای نصب ویجت فقط کافیست تگ <script> اختصاصی سایت خود را در بخش <head> یا layout قرار دهید."
+        : "To install the widget, drop your site's async <script> tag into your root layout or before </body>.",
+      scope: "SHARED",
+    },
+    {
+      id: "mac-3",
+      shortcut: "resolved",
+      title: isFa ? "بستن محترمانه گفتگو" : "Polite Closing",
+      body: isFa
+        ? "خوشحالیم مشکل برطرف شد! هر زمان سوال دیگری داشتید در خدمتتان هستیم."
+        : "Glad everything is resolved! Feel free to reach back out anytime.",
+      scope: "PERSONAL",
+    },
+  ];
+}
 
-const INITIAL_CONVERSATIONS: readonly InboxConversation[] = [
-  {
-    id: "conv-101",
-    visitorName: "سارا محمدی",
-    visitorEmail: "sara.m@shopdemo.ir",
-    visitorPageUrl: "https://shopdemo.ir/checkout?order=4821",
-    visitorLocation: "تهران، ایران",
-    visitorDevice: "Chrome 132 • Windows",
-    departmentId: "billing",
-    departmentName: "امور مالی و فاکتور",
-    departmentEmoji: "💳",
-    status: "OPEN",
-    priority: "HIGH",
-    assignedAgentId: "ag-1",
-    assignedAgentName: "علی فتوحی",
-    version: 3,
-    unreadCount: 2,
-    slaRemainingMinutes: 7,
-    lastMessagePreview: "موقع پرداخت سفارش #4821 کد تخفیفم اعمال نشد و دو بار صفحه رفرش شد.",
-    lastMessageAt: "۱۴:۱۲",
-    tags: ["پرداخت", "کد-تخفیف"],
-    activeViewers: [{ name: "نگار رضایی", typing: false }],
-  },
-  {
-    id: "conv-102",
-    visitorName: "امیرحسین نادری",
-    visitorEmail: "amir@devstudio.io",
-    visitorPageUrl: "https://devstudio.io/docs/nextjs",
-    visitorLocation: "اصفهان، ایران",
-    visitorDevice: "Safari 18 • macOS",
-    departmentId: "technical",
-    departmentName: "پشتیبانی فنی و باگ",
-    departmentEmoji: "🛠️",
-    status: "PENDING",
-    priority: "NORMAL",
-    assignedAgentId: "ag-2",
-    assignedAgentName: "نگار رضایی",
-    version: 2,
-    unreadCount: 0,
-    slaRemainingMinutes: 24,
-    lastMessagePreview: "آیا ویجت در Next.js App Router با CSP سخت‌گیرانه کار می‌کند؟",
-    lastMessageAt: "۱۳:۴۸",
-    tags: ["Next.js", "CSP"],
-    activeViewers: [],
-  },
-  {
-    id: "conv-103",
-    visitorName: "مهدی کریمی",
-    visitorEmail: "mahdi@academy.ir",
-    visitorPageUrl: "https://academy.ir/courses/react-pro",
-    visitorLocation: "شیراز، ایران",
-    visitorDevice: "Firefox 134 • Android",
-    departmentId: "courses",
-    departmentName: "مشاوره دوره‌ها و آموزش",
-    departmentEmoji: "🎓",
-    status: "OPEN",
-    priority: "URGENT",
-    assignedAgentId: null,
-    assignedAgentName: null,
-    version: 1,
-    unreadCount: 1,
-    slaRemainingMinutes: 4,
-    lastMessagePreview: "دسترسی به فصل پنجم دوره بعد از تمدید باز نشده است.",
-    lastMessageAt: "۱۳:۲۰",
-    tags: ["دوره", "فوری"],
-    activeViewers: [],
-  },
-];
+function getSeedConversations(locale: Locale): readonly InboxConversation[] {
+  const isFa = locale === "fa";
+  return [
+    {
+      id: "conv-101",
+      visitorName: isFa ? "سارا محمدی" : "Sara Mohammadi",
+      visitorEmail: "sara.m@shopdemo.ir",
+      visitorPageUrl: "https://shopdemo.ir/checkout?order=4821",
+      visitorLocation: isFa ? "تهران، ایران" : "Tehran, IR",
+      visitorDevice: "Chrome 132 • Windows",
+      departmentId: "billing",
+      departmentName: isFa ? "امور مالی و فاکتور" : "Billing & Invoices",
+      departmentEmoji: "💳",
+      status: "OPEN",
+      priority: "HIGH",
+      assignedAgentId: "ag-1",
+      assignedAgentName: isFa ? "علی فتوحی" : "Ali Fotoohi",
+      version: 3,
+      unreadCount: 2,
+      slaRemainingMinutes: 7,
+      lastMessagePreview: isFa
+        ? "موقع پرداخت سفارش #4821 کد تخفیفم اعمال نشد و دو بار صفحه رفرش شد."
+        : "My promo code didn't apply on checkout for order #4821 and the page reloaded twice.",
+      lastMessageAt: isFa ? "۱۴:۱۲" : "14:12",
+      tags: isFa ? ["پرداخت", "کد-تخفیف"] : ["billing", "promo-code"],
+      activeViewers: [{ name: isFa ? "نگار رضایی" : "Negar Rezaei", typing: false }],
+    },
+    {
+      id: "conv-102",
+      visitorName: isFa ? "امیرحسین نادری" : "Amirhossein Naderi",
+      visitorEmail: "amir@devstudio.io",
+      visitorPageUrl: "https://devstudio.io/docs/nextjs",
+      visitorLocation: isFa ? "اصفهان، ایران" : "Isfahan, IR",
+      visitorDevice: "Safari 18 • macOS",
+      departmentId: "technical",
+      departmentName: isFa ? "پشتیبانی فنی و باگ" : "Technical Support",
+      departmentEmoji: "🛠️",
+      status: "PENDING",
+      priority: "NORMAL",
+      assignedAgentId: "ag-2",
+      assignedAgentName: isFa ? "نگار رضایی" : "Negar Rezaei",
+      version: 2,
+      unreadCount: 0,
+      slaRemainingMinutes: 24,
+      lastMessagePreview: isFa
+        ? "آیا ویجت در Next.js App Router با CSP سخت‌گیرانه کار می‌کند؟"
+        : "Does the embeddable widget work with strict CSP headers in Next.js App Router?",
+      lastMessageAt: isFa ? "۱۳:۴۸" : "13:48",
+      tags: ["Next.js", "CSP"],
+      activeViewers: [],
+    },
+    {
+      id: "conv-103",
+      visitorName: isFa ? "مهدی کریمی" : "Mahdi Karimi",
+      visitorEmail: "mahdi@academy.ir",
+      visitorPageUrl: "https://academy.ir/courses/react-pro",
+      visitorLocation: isFa ? "شیراز، ایران" : "Shiraz, IR",
+      visitorDevice: "Firefox 134 • Android",
+      departmentId: "courses",
+      departmentName: isFa ? "مشاوره دوره‌ها و آموزش" : "Courses & Training",
+      departmentEmoji: "🎓",
+      status: "OPEN",
+      priority: "URGENT",
+      assignedAgentId: null,
+      assignedAgentName: null,
+      version: 1,
+      unreadCount: 1,
+      slaRemainingMinutes: 4,
+      lastMessagePreview: isFa
+        ? "دسترسی به فصل پنجم دوره بعد از تمدید باز نشده است."
+        : "Chapter 5 access is still locked after renewing my course subscription.",
+      lastMessageAt: isFa ? "۱۳:۲۰" : "13:20",
+      tags: isFa ? ["دوره", "فوری"] : ["course", "urgent"],
+      activeViewers: [],
+    },
+  ];
+}
 
-const INITIAL_MESSAGES: Record<string, readonly InboxMessage[]> = {
-  "conv-101": [
-    {
-      id: "m-1",
-      conversationId: "conv-101",
-      senderType: "VISITOR",
-      senderName: "سارا محمدی",
-      body: "سلام وقت بخیر، موقع پرداخت سفارش #۴۸۲۱ کد تخفیفم اعمال نشد و دو بار صفحه رفرش شد.",
-      isInternalNote: false,
-      idempotencyKey: "k-1",
-      deliveryStatus: "SENT",
-      createdAt: "۱۴:۰۹",
-    },
-    {
-      id: "m-2",
-      conversationId: "conv-101",
-      senderType: "SYSTEM",
-      senderName: "System",
-      body: "علی فتوحی این مکالمه را به خودش اختصاص داد",
-      isInternalNote: false,
-      idempotencyKey: "k-2",
-      deliveryStatus: "SENT",
-      createdAt: "۱۴:۱۰",
-    },
-    {
-      id: "m-3",
-      conversationId: "conv-101",
-      senderType: "INTERNAL_NOTE",
-      senderName: "علی فتوحی",
-      body: "@نگار چک کردم، کد SUMMER20 دیشب منقضی شده ولی مبلغی از حسابشون کم نشده. کد جایگزین بفرستم.",
-      isInternalNote: true,
-      idempotencyKey: "k-3",
-      deliveryStatus: "SENT",
-      createdAt: "۱۴:۱۱",
-    },
-    {
-      id: "m-4",
-      conversationId: "conv-101",
-      senderType: "AGENT",
-      senderName: "علی فتوحی",
-      body: "سلام سارا جان 👋 خیالتون راحت باشه، هیچ مبلغی از حسابتون کم نشده. کد جدید PING25 رو همین الآن براتون فعال کردم که با ۲۵٪ تخفیف خریدتون رو کامل کنید.",
-      isInternalNote: false,
-      idempotencyKey: "k-4",
-      deliveryStatus: "SENT",
-      createdAt: "۱۴:۱۲",
-    },
-  ],
-  "conv-102": [
-    {
-      id: "m-21",
-      conversationId: "conv-102",
-      senderType: "VISITOR",
-      senderName: "امیرحسین نادری",
-      body: "آیا ویجت در Next.js App Router با CSP سخت‌گیرانه کار می‌کند؟",
-      isInternalNote: false,
-      idempotencyKey: "k-21",
-      deliveryStatus: "SENT",
-      createdAt: "۱۳:۴۵",
-    },
-    {
-      id: "m-22",
-      conversationId: "conv-102",
-      senderType: "AGENT",
-      senderName: "نگار رضایی",
-      body: "بله! اسکریپت widget.js بدون eval و inline-script کار می‌کند و هدر frame-ancestors اختصاصی برای دامنه شما تنظیم می‌شود.",
-      isInternalNote: false,
-      idempotencyKey: "k-22",
-      deliveryStatus: "SENT",
-      createdAt: "۱۳:۴۸",
-    },
-  ],
-  "conv-103": [
-    {
-      id: "m-31",
-      conversationId: "conv-103",
-      senderType: "VISITOR",
-      senderName: "مهدی کریمی",
-      body: "دسترسی به فصل پنجم دوره بعد از تمدید باز نشده است.",
-      isInternalNote: false,
-      idempotencyKey: "k-31",
-      deliveryStatus: "SENT",
-      createdAt: "۱۳:۲۰",
-    },
-  ],
-};
+function getSeedMessages(locale: Locale): Record<string, readonly InboxMessage[]> {
+  const isFa = locale === "fa";
+  return {
+    "conv-101": [
+      {
+        id: "m-1",
+        conversationId: "conv-101",
+        senderType: "VISITOR",
+        senderName: isFa ? "سارا محمدی" : "Sara Mohammadi",
+        body: isFa
+          ? "سلام وقت بخیر، موقع پرداخت سفارش #۴۸۲۱ کد تخفیفم اعمال نشد و دو بار صفحه رفرش شد."
+          : "Hi! My discount code didn't apply during checkout for order #4821 and the page refreshed twice.",
+        isInternalNote: false,
+        idempotencyKey: "k-1",
+        deliveryStatus: "SENT",
+        createdAt: isFa ? "۱۴:۰۹" : "14:09",
+      },
+      {
+        id: "m-2",
+        conversationId: "conv-101",
+        senderType: "SYSTEM",
+        senderName: "System",
+        body: isFa
+          ? "علی فتوحی این مکالمه را به خودش اختصاص داد"
+          : "Ali Fotoohi assigned this conversation to themselves",
+        isInternalNote: false,
+        idempotencyKey: "k-2",
+        deliveryStatus: "SENT",
+        createdAt: isFa ? "۱۴:۱۰" : "14:10",
+      },
+      {
+        id: "m-3",
+        conversationId: "conv-101",
+        senderType: "INTERNAL_NOTE",
+        senderName: isFa ? "علی فتوحی" : "Ali Fotoohi",
+        body: isFa
+          ? "@نگار چک کردم، کد SUMMER20 دیشب منقضی شده ولی مبلغی از حسابشون کم نشده. کد جایگزین بفرستم."
+          : "@Negar verified — SUMMER20 expired last night and no duplicate charge occurred. Issuing replacement code.",
+        isInternalNote: true,
+        idempotencyKey: "k-3",
+        deliveryStatus: "SENT",
+        createdAt: isFa ? "۱۴:۱۱" : "14:11",
+      },
+      {
+        id: "m-4",
+        conversationId: "conv-101",
+        senderType: "AGENT",
+        senderName: isFa ? "علی فتوحی" : "Ali Fotoohi",
+        body: isFa
+          ? "سلام سارا جان 👋 خیالتون راحت باشه، هیچ مبلغی از حسابتون کم نشده. کد جدید PING25 رو همین الآن براتون فعال کردم که با ۲۵٪ تخفیف خریدتون رو کامل کنید."
+          : "Hi Sara 👋 Rest assured, no amount was charged twice. I've activated a fresh code PING25 for 25% off so you can complete your order right away.",
+        isInternalNote: false,
+        idempotencyKey: "k-4",
+        deliveryStatus: "SENT",
+        createdAt: isFa ? "۱۴:۱۲" : "14:12",
+      },
+    ],
+    "conv-102": [
+      {
+        id: "m-21",
+        conversationId: "conv-102",
+        senderType: "VISITOR",
+        senderName: isFa ? "امیرحسین نادری" : "Amirhossein Naderi",
+        body: isFa
+          ? "آیا ویجت در Next.js App Router با CSP سخت‌گیرانه کار می‌کند؟"
+          : "Does the widget work with strict CSP headers in Next.js App Router?",
+        isInternalNote: false,
+        idempotencyKey: "k-21",
+        deliveryStatus: "SENT",
+        createdAt: isFa ? "۱۳:۴۵" : "13:45",
+      },
+      {
+        id: "m-22",
+        conversationId: "conv-102",
+        senderType: "AGENT",
+        senderName: isFa ? "نگار رضایی" : "Negar Rezaei",
+        body: isFa
+          ? "بله! اسکریپت widget.js بدون eval و inline-script کار می‌کند و هدر frame-ancestors اختصاصی برای دامنه شما تنظیم می‌شود."
+          : "Yes! widget.js runs with zero eval and enforces a dedicated frame-ancestors header for your registered domains.",
+        isInternalNote: false,
+        idempotencyKey: "k-22",
+        deliveryStatus: "SENT",
+        createdAt: isFa ? "۱۳:۴۸" : "13:48",
+      },
+    ],
+    "conv-103": [
+      {
+        id: "m-31",
+        conversationId: "conv-103",
+        senderType: "VISITOR",
+        senderName: isFa ? "مهدی کریمی" : "Mahdi Karimi",
+        body: isFa
+          ? "دسترسی به فصل پنجم دوره بعد از تمدید باز نشده است."
+          : "Chapter 5 access is still locked after renewing my subscription.",
+        isInternalNote: false,
+        idempotencyKey: "k-31",
+        deliveryStatus: "SENT",
+        createdAt: isFa ? "۱۳:۲۰" : "13:20",
+      },
+    ],
+  };
+}
 
 export function LiveInboxWorkspace({
   workspaceSlug,
@@ -215,11 +253,18 @@ export function LiveInboxWorkspace({
   readonly workspaceSlug: string;
   readonly siteId: string;
 }) {
-  const { pushToast } = useApp();
-  const [conversations, setConversations] =
-    useState<readonly InboxConversation[]>(INITIAL_CONVERSATIONS);
-  const [messagesByConv, setMessagesByConv] =
-    useState<Record<string, readonly InboxMessage[]>>(INITIAL_MESSAGES);
+  const { locale, t, pushToast } = useApp();
+  const isFa = locale === "fa";
+
+  const agents = useMemo(() => getLocalizedAgents(locale), [locale]);
+  const macros = useMemo(() => getLocalizedMacros(locale), [locale]);
+  const seedConvs = useMemo(() => getSeedConversations(locale), [locale]);
+  const seedMsgs = useMemo(() => getSeedMessages(locale), [locale]);
+
+  const [convOverrides, setConvOverrides] = useState<Record<string, Partial<InboxConversation>>>(
+    {},
+  );
+  const [extraMessages, setExtraMessages] = useState<Record<string, readonly InboxMessage[]>>({});
   const [selectedId, setSelectedId] = useState<string>("conv-101");
   const [mobileView, setMobileView] = useState<"list" | "chat">("list");
   const [contextDrawerOpen, setContextDrawerOpen] = useState(false);
@@ -229,9 +274,17 @@ export function LiveInboxWorkspace({
     "CONNECTED",
   );
 
-  // Desktop Resizable Panel widths
   const [listWidth, setListWidth] = useState(310);
   const [contextWidth, setContextWidth] = useState(300);
+
+  const conversations = useMemo(
+    () =>
+      seedConvs.map((base) => {
+        const patch = convOverrides[base.id];
+        return patch ? { ...base, ...patch } : base;
+      }),
+    [seedConvs, convOverrides],
+  );
 
   const filteredConversations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -251,12 +304,18 @@ export function LiveInboxWorkspace({
     [conversations, selectedId],
   );
 
-  const activeMessages = activeConv ? (messagesByConv[activeConv.id] ?? []) : [];
+  const activeMessages = useMemo(() => {
+    if (!activeConv) return [];
+    return [...(seedMsgs[activeConv.id] ?? []), ...(extraMessages[activeConv.id] ?? [])];
+  }, [activeConv, seedMsgs, extraMessages]);
 
   const handleSelectConversation = (id: string) => {
     setSelectedId(id);
     setMobileView("chat");
-    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)));
+    setConvOverrides((prev) => ({
+      ...prev,
+      [id]: { ...(prev[id] ?? {}), unreadCount: 0 },
+    }));
   };
 
   const handleSendMessage = ({
@@ -278,12 +337,15 @@ export function LiveInboxWorkspace({
       id: idempotencyKey,
       conversationId: activeConv.id,
       senderType: isInternalNote ? "INTERNAL_NOTE" : "AGENT",
-      senderName: "علی فتوحی",
+      senderName: isFa ? "علی فتوحی" : "Ali Fotoohi",
       body: content,
       isInternalNote,
       idempotencyKey,
       deliveryStatus: "SENDING",
-      createdAt: new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }),
+      createdAt: new Date().toLocaleTimeString(isFa ? "fa-IR" : "en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
       attachments: files.map((f, idx) => ({
         id: `${idempotencyKey}-att-${idx}`,
         fileName: f.name,
@@ -293,47 +355,57 @@ export function LiveInboxWorkspace({
       })),
     };
 
-    setMessagesByConv((prev) => ({
+    setExtraMessages((prev) => ({
       ...prev,
       [activeConv.id]: [...(prev[activeConv.id] ?? []), newMsg],
     }));
 
-    // Attempt real server persistence if siteId is a valid UUID; mark SENT cleanly
     window.setTimeout(() => {
-      setMessagesByConv((prev) => ({
+      setExtraMessages((prev) => ({
         ...prev,
         [activeConv.id]: (prev[activeConv.id] ?? []).map((m) =>
           m.id === idempotencyKey ? { ...m, deliveryStatus: "SENT" } : m,
         ),
       }));
       if (!isInternalNote) {
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === activeConv.id
-              ? { ...c, lastMessagePreview: content.slice(0, 120), lastMessageAt: "الآن" }
-              : c,
-          ),
-        );
+        setConvOverrides((prev) => ({
+          ...prev,
+          [activeConv.id]: {
+            ...(prev[activeConv.id] ?? {}),
+            lastMessagePreview: content.slice(0, 120),
+            lastMessageAt: t("الآن", "Now"),
+          },
+        }));
       }
     }, 220);
   };
 
   const handleRetryMessage = (failedMsg: InboxMessage) => {
-    // Retries with the EXACT SAME idempotencyKey to guarantee zero duplicate messages
-    setMessagesByConv((prev) => ({
+    setExtraMessages((prev) => ({
       ...prev,
       [failedMsg.conversationId]: (prev[failedMsg.conversationId] ?? []).map((m) =>
         m.idempotencyKey === failedMsg.idempotencyKey ? { ...m, deliveryStatus: "SENT" } : m,
       ),
     }));
-    pushToast({ title: "پیام با همان Idempotency Key ارسال مجدد شد", variant: "success" });
+    pushToast({
+      title: t(
+        "پیام با همان Idempotency Key ارسال مجدد شد",
+        "Message retried with preserved Idempotency Key",
+      ),
+      variant: "success",
+    });
   };
 
   const updateActiveConv = (patch: Partial<InboxConversation>, eventNote?: string) => {
     if (!activeConv) return;
-    setConversations((prev) =>
-      prev.map((c) => (c.id === activeConv.id ? { ...c, ...patch, version: c.version + 1 } : c)),
-    );
+    setConvOverrides((prev) => ({
+      ...prev,
+      [activeConv.id]: {
+        ...(prev[activeConv.id] ?? {}),
+        ...patch,
+        version: activeConv.version + 1,
+      },
+    }));
     if (eventNote) {
       const evtMsg: InboxMessage = {
         id: `evt-${Date.now()}`,
@@ -344,9 +416,9 @@ export function LiveInboxWorkspace({
         isInternalNote: false,
         idempotencyKey: `evt-${Date.now()}`,
         deliveryStatus: "SENT",
-        createdAt: "الآن",
+        createdAt: t("الآن", "Now"),
       };
-      setMessagesByConv((prev) => ({
+      setExtraMessages((prev) => ({
         ...prev,
         [activeConv.id]: [...(prev[activeConv.id] ?? []), evtMsg],
       }));
@@ -395,7 +467,6 @@ export function LiveInboxWorkspace({
     >
       {/* Panel 1: Conversation List (Desktop resizable, Mobile Master view) */}
       <div
-        style={{ width: undefined }}
         className={[
           "h-full shrink-0 border-e border-[var(--border-default)]",
           mobileView === "list" ? "w-full md:w-[300px]" : "hidden md:block md:w-[300px]",
@@ -429,7 +500,7 @@ export function LiveInboxWorkspace({
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize conversation list"
+        aria-label={t("تغییر عرض لیست گفتگوها", "Resize conversation list")}
         onMouseDown={startResizeLeft}
         className="hidden w-1 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--primary-border)] xl:block"
       />
@@ -443,13 +514,12 @@ export function LiveInboxWorkspace({
       >
         {activeConv ? (
           <>
-            {/* Thread Header */}
             <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => setMobileView("list")}
-                  aria-label="Back to conversations"
+                  aria-label={t("بازگشت به لیست گفتگوها", "Back to conversations")}
                   className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-default)] md:hidden"
                 >
                   <ArrowRight className="h-4 w-4 ltr:rotate-180" />
@@ -477,7 +547,7 @@ export function LiveInboxWorkspace({
                   leftIcon={<Info className="h-3.5 w-3.5" />}
                   onClick={() => setContextDrawerOpen(true)}
                 >
-                  جزئیات
+                  {t("جزئیات", "Details")}
                 </Button>
               </div>
             </header>
@@ -486,7 +556,13 @@ export function LiveInboxWorkspace({
               state={connectionState}
               onResync={() => {
                 setConnectionState("CONNECTED");
-                pushToast({ title: "آخرین وضعیت گفتگو از سرور همگام‌سازی شد", variant: "success" });
+                pushToast({
+                  title: t(
+                    "آخرین وضعیت گفتگو از سرور همگام‌سازی شد",
+                    "Conversation resynced with latest server state",
+                  ),
+                  variant: "success",
+                });
               }}
             />
 
@@ -495,21 +571,26 @@ export function LiveInboxWorkspace({
             <MessageTimeline
               messages={activeMessages}
               hasOlder={false}
-              onLoadOlder={() => pushToast({ title: "پیام قدیمی‌تری وجود ندارد", variant: "info" })}
+              onLoadOlder={() =>
+                pushToast({
+                  title: t("پیام قدیمی‌تری وجود ندارد", "No older messages"),
+                  variant: "info",
+                })
+              }
               onRetryMessage={handleRetryMessage}
             />
 
             <MessageComposer
               key={activeConv.id}
               conversationId={activeConv.id}
-              macros={INITIAL_MACROS}
+              macros={macros}
               onSend={handleSendMessage}
             />
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-xs text-[var(--text-muted)]">
             <PanelLeftClose className="mb-2 h-8 w-8 opacity-40" />
-            یک گفتگو را از لیست انتخاب کنید.
+            {t("یک گفتگو را از لیست انتخاب کنید.", "Select a conversation from the list.")}
           </div>
         )}
       </section>
@@ -518,12 +599,12 @@ export function LiveInboxWorkspace({
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize visitor context panel"
+        aria-label={t("تغییر عرض پنل جزئیات", "Resize visitor context panel")}
         onMouseDown={startResizeRight}
         className="hidden w-1 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--primary-border)] xl:block"
       />
 
-      {/* Panel 3: Visitor Context & Actions (Desktop inline resizable, Tablet/Mobile Slide-Over Drawer) */}
+      {/* Panel 3: Visitor Context & Actions */}
       {activeConv ? (
         <>
           <aside
@@ -532,24 +613,35 @@ export function LiveInboxWorkspace({
           >
             <VisitorContext
               conversation={activeConv}
-              agents={INITIAL_AGENTS}
+              agents={agents}
               onAssign={(agentId) => {
-                const agent = INITIAL_AGENTS.find((a) => a.id === agentId);
+                const agent = agents.find((a) => a.id === agentId);
                 updateActiveConv(
                   { assignedAgentId: agentId, assignedAgentName: agent?.name ?? null },
-                  agent ? `مکالمه به ${agent.name} تخصیص داده شد` : "تخصیص مکالمه برداشته شد",
+                  agent
+                    ? t(
+                        `مکالمه به ${agent.name} تخصیص داده شد`,
+                        `Assigned conversation to ${agent.name}`,
+                      )
+                    : t("تخصیص مکالمه برداشته شد", "Conversation unassigned"),
                 );
               }}
               onPriorityChange={(priority: ConversationPriority) =>
-                updateActiveConv({ priority }, `اولویت گفتگو به ${priority} تغییر کرد`)
+                updateActiveConv(
+                  { priority },
+                  t(`اولویت گفتگو به ${priority} تغییر کرد`, `Priority changed to ${priority}`),
+                )
               }
               onStatusChange={(status: ConversationStatus) => {
                 const wasResolved = activeConv.status === "RESOLVED" && status === "OPEN";
                 updateActiveConv(
                   { status },
                   wasResolved
-                    ? "گفتگو مجدداً باز شد (CONVERSATION_REOPENED)"
-                    : `وضعیت گفتگو به ${status} تغییر یافت`,
+                    ? t(
+                        "گفتگو مجدداً باز شد (CONVERSATION_REOPENED)",
+                        "Conversation reopened (CONVERSATION_REOPENED)",
+                      )
+                    : t(`وضعیت گفتگو به ${status} تغییر یافت`, `Status changed to ${status}`),
                 );
               }}
               onSimulateConflict={() => setConnectionState("CONFLICT")}
@@ -559,13 +651,13 @@ export function LiveInboxWorkspace({
           <Drawer
             open={contextDrawerOpen}
             onClose={() => setContextDrawerOpen(false)}
-            title="اطلاعات بازدیدکننده و تنظیمات گفتگو"
+            title={t("اطلاعات بازدیدکننده و تنظیمات گفتگو", "Visitor Context & Actions")}
           >
             <VisitorContext
               conversation={activeConv}
-              agents={INITIAL_AGENTS}
+              agents={agents}
               onAssign={(agentId) => {
-                const agent = INITIAL_AGENTS.find((a) => a.id === agentId);
+                const agent = agents.find((a) => a.id === agentId);
                 updateActiveConv({
                   assignedAgentId: agentId,
                   assignedAgentName: agent?.name ?? null,
