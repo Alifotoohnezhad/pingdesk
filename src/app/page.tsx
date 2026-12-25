@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -10,10 +10,12 @@ import {
   Lock,
   MessageSquare,
   Palette,
+  Rocket,
   Send,
   ShieldCheck,
   Sparkles,
   Users,
+  Workflow,
   Zap,
 } from "lucide-react";
 import { PublicFooter } from "@/components/layout/PublicFooter";
@@ -21,6 +23,116 @@ import { PublicHeader } from "@/components/layout/PublicHeader";
 import { useApp } from "@/components/providers/AppProviders";
 import { Badge } from "@/components/ui/DataDisplay";
 import { Button } from "@/components/ui/Button";
+
+type LandingSectionId = "overview" | "features" | "how-it-works" | "get-started";
+
+/**
+ * Floating Desktop Scroll-Spy Section Rail.
+ * Gives visitors constant spatial context as they scroll down the landing page.
+ */
+function LandingSectionRail() {
+  const { dict } = useApp();
+  const [activeId, setActiveId] = useState<LandingSectionId>("overview");
+
+  const sections: readonly {
+    readonly id: LandingSectionId;
+    readonly num: string;
+    readonly label: string;
+  }[] = [
+    { id: "overview", num: "00", label: dict.nav.home },
+    { id: "features", num: "01", label: dict.nav.features },
+    { id: "how-it-works", num: "02", label: dict.nav.howItWorks },
+    { id: "get-started", num: "03", label: dict.nav.getStartedSection },
+  ];
+
+  useEffect(() => {
+    let rafId = 0;
+
+    const syncSection = () => {
+      const y = window.scrollY + window.innerHeight * 0.32;
+      const ordered: readonly LandingSectionId[] = [
+        "get-started",
+        "how-it-works",
+        "features",
+        "overview",
+      ];
+      for (const id of ordered) {
+        const el = document.getElementById(id);
+        if (el && y >= el.offsetTop) {
+          setActiveId(id);
+          return;
+        }
+      }
+      setActiveId("overview");
+    };
+
+    const onScroll = () => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        syncSection();
+      });
+    };
+
+    syncSection();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
+
+  const jumpTo = (id: LandingSectionId) => {
+    if (id === "overview") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.history.replaceState(null, "", "/");
+      return;
+    }
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.history.replaceState(null, "", `/#${id}`);
+  };
+
+  return (
+    <aside
+      aria-label={dict.landing.sectionLabel}
+      className="fixed inset-ie-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-1 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]/85 p-1.5 backdrop-blur-md 2xl:flex"
+      style={{ boxShadow: "var(--shadow-card)" }}
+    >
+      {sections.map((section) => {
+        const active = activeId === section.id;
+        return (
+          <button
+            key={section.id}
+            type="button"
+            onClick={() => jumpTo(section.id)}
+            aria-current={active ? "location" : undefined}
+            className={[
+              "group flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 text-start text-[11px] font-medium transition-all",
+              active
+                ? "bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)] ring-1 ring-[var(--primary-soft-border)]"
+                : "text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
+            ].join(" ")}
+          >
+            <span
+              className={[
+                "h-2 w-1 rounded-full transition-all",
+                active
+                  ? "h-4 bg-[var(--primary-border)] shadow-[0_0_8px_var(--primary-border)]"
+                  : "bg-[var(--border-strong)] group-hover:bg-[var(--text-muted)]",
+              ].join(" ")}
+            />
+            <span className="font-mono text-[10px] opacity-70">{section.num}</span>
+            <span className="whitespace-nowrap">{section.label}</span>
+          </button>
+        );
+      })}
+    </aside>
+  );
+}
 
 /**
  * Static, Self-Contained Landing Hero Showcase Widget.
@@ -210,17 +322,21 @@ export default function LandingPage() {
     {
       num: "۰۳",
       title: "افزودن یک خط اسکریپت و شروع پاسخ‌گویی",
-      desc: "کد کوتاه نصب را در Next.js، React، HTML یا WordPress قرار دهید و بلافاصله گفتگوها را دریافت کنید.",
+      desc: "کد کوتاه نصب را در Next.js، React، Vue، HTML، WordPress، Laravel یا Django قرار دهید و بلافاصله گفتگوها را دریافت کنید.",
     },
   ];
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <PublicHeader />
+      <LandingSectionRail />
 
       <main className="flex-1">
         {/* Hero Section */}
-        <section className="relative overflow-hidden border-b border-[var(--border-default)]">
+        <section
+          id="overview"
+          className="relative scroll-mt-24 overflow-hidden border-b border-[var(--border-default)]"
+        >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 inset-bs-0 h-[420px] bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.22),transparent_68%)]"
@@ -286,8 +402,12 @@ export default function LandingPage() {
         </section>
 
         {/* Bento Features Grid */}
-        <section id="features" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+        <section id="features" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-20 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
+            <Badge tone="primary" dot className="mb-4">
+              <Layers className="h-3 w-3" />
+              {dict.landing.featuresBadge}
+            </Badge>
             <h2 className="text-2xl font-extrabold text-[var(--text-primary)] sm:text-3xl">
               {dict.landing.featuresTitle}
             </h2>
@@ -328,12 +448,21 @@ export default function LandingPage() {
         {/* How It Works */}
         <section
           id="how-it-works"
-          className="border-y border-[var(--border-default)] bg-[var(--bg-sidebar)] py-20"
+          className="scroll-mt-24 border-y border-[var(--border-default)] bg-[var(--bg-sidebar)] py-20"
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <h2 className="text-center text-2xl font-extrabold text-[var(--text-primary)] sm:text-3xl">
-              {dict.landing.stepsTitle}
-            </h2>
+            <div className="mx-auto max-w-2xl text-center">
+              <Badge tone="info" dot className="mb-4">
+                <Workflow className="h-3 w-3" />
+                {dict.landing.stepsBadge}
+              </Badge>
+              <h2 className="text-2xl font-extrabold text-[var(--text-primary)] sm:text-3xl">
+                {dict.landing.stepsTitle}
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-[var(--text-muted)] sm:text-base">
+                {dict.landing.stepsSubtitle}
+              </p>
+            </div>
 
             <div className="mt-12 grid gap-6 md:grid-cols-3">
               {steps.map((s) => (
@@ -354,10 +483,14 @@ export default function LandingPage() {
 
             {/* Clean Install Code Preview */}
             <div className="mt-10 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[#0B0E16]">
-              <div className="flex items-center justify-between border-b border-[#1E2538] px-4 py-2.5 text-xs text-[#94A3B8]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2538] px-4 py-2.5 text-xs text-[#94A3B8]">
                 <span className="font-mono">index.html / app/layout.tsx</span>
-                <Link href="/install" className="font-medium text-[#818CF8] hover:underline">
-                  مشاهده راهنمای کامل نصب ←
+                <Link
+                  href="/install"
+                  className="inline-flex items-center gap-1.5 font-medium text-[#818CF8] hover:underline"
+                >
+                  <span>مشاهده راهنمای کامل نصب (۸ فریم‌ورک و زبان)</span>
+                  <ArrowLeft className="h-3.5 w-3.5 ltr:rotate-180" />
                 </Link>
               </div>
               <pre
@@ -371,11 +504,15 @@ export default function LandingPage() {
         </section>
 
         {/* Bottom CTA */}
-        <section className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+        <section id="get-started" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-20 sm:px-6">
           <div
             style={{ boxShadow: "var(--shadow-glow)" }}
             className="rounded-3xl border border-[var(--primary-soft-border)] bg-gradient-to-l from-[#171B2C] via-[#131726] to-[#1A1633] p-8 text-center sm:p-12"
           >
+            <Badge tone="primary" dot className="mb-4">
+              <Rocket className="h-3 w-3" />
+              {dict.landing.ctaBadge}
+            </Badge>
             <h2 className="text-2xl font-extrabold text-white sm:text-3xl">
               {dict.landing.ctaBannerTitle}
             </h2>

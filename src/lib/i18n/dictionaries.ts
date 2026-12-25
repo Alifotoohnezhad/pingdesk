@@ -3,9 +3,11 @@ import type { Locale } from "@/types/domain";
 export interface Dictionary {
   readonly brand: string;
   readonly nav: {
+    readonly home: string;
     readonly features: string;
     readonly howItWorks: string;
     readonly installGuide: string;
+    readonly getStartedSection: string;
     readonly login: string;
     readonly getStarted: string;
     readonly overview: string;
@@ -32,9 +34,14 @@ export interface Dictionary {
     readonly ctaPrimary: string;
     readonly ctaSecondary: string;
     readonly demoLabel: string;
+    readonly sectionLabel: string;
+    readonly featuresBadge: string;
     readonly featuresTitle: string;
     readonly featuresSubtitle: string;
+    readonly stepsBadge: string;
     readonly stepsTitle: string;
+    readonly stepsSubtitle: string;
+    readonly ctaBadge: string;
     readonly ctaBannerTitle: string;
     readonly ctaBannerDesc: string;
     readonly footerDesc: string;
@@ -94,9 +101,11 @@ export const DICTIONARIES: Readonly<Record<Locale, Dictionary>> = {
   fa: {
     brand: "PingDesk",
     nav: {
+      home: "معرفی",
       features: "امکانات",
       howItWorks: "نحوه عملکرد",
       installGuide: "راهنمای نصب",
+      getStartedSection: "شروع کار",
       login: "ورود",
       getStarted: "شروع رایگان",
       overview: "نمای کلی",
@@ -124,10 +133,16 @@ export const DICTIONARIES: Readonly<Record<Locale, Dictionary>> = {
       ctaPrimary: "ساخت فضای کاری رایگان",
       ctaSecondary: "مشاهده راهنمای نصب",
       demoLabel: "پیش‌نمایش زنده ویجت پشتیبانی",
+      sectionLabel: "بخش فعلی",
+      featuresBadge: "۰۱ • امکانات کلیدی",
       featuresTitle: "همه‌چیز برای پشتیبانی سریع، منظم و امن",
       featuresSubtitle:
         "طراحی‌شده برای تیم‌های محصول و پشتیبانی که به سرعت پاسخ‌گویی، ایزوله‌سازی داده و کنترل دقیق ظاهر اهمیت می‌دهند.",
+      stepsBadge: "۰۲ • نحوه عملکرد و نصب",
       stepsTitle: "نصب در کمتر از ۲ دقیقه",
+      stepsSubtitle:
+        "در سه مرحله ساده فضای کاری خود را بسازید، ظاهر ویجت را تنظیم کنید و با یک خط اسکریپت روی سایت منتشر کنید.",
+      ctaBadge: "۰۳ • راه‌اندازی سریع",
       ctaBannerTitle: "آماده ارتقای تجربه پشتیبانی مشتریان خود هستید؟",
       ctaBannerDesc:
         "فضای کاری خود را بسازید، رنگ و ماژول‌های ویجت را دقیق تنظیم کنید و بلافاصله اولین گفتگو را پاسخ دهید.",
@@ -191,9 +206,11 @@ export const DICTIONARIES: Readonly<Record<Locale, Dictionary>> = {
   en: {
     brand: "PingDesk",
     nav: {
+      home: "Overview",
       features: "Features",
       howItWorks: "How It Works",
       installGuide: "Installation",
+      getStartedSection: "Launch",
       login: "Sign In",
       getStarted: "Get Started",
       overview: "Overview",
@@ -221,10 +238,16 @@ export const DICTIONARIES: Readonly<Record<Locale, Dictionary>> = {
       ctaPrimary: "Create Free Workspace",
       ctaSecondary: "View Install Guide",
       demoLabel: "Interactive Support Widget Preview",
+      sectionLabel: "Current section",
+      featuresBadge: "01 • Key Capabilities",
       featuresTitle: "Everything your support team needs — zero bloat",
       featuresSubtitle:
         "Engineered for high-velocity teams that demand strict tenant isolation, sub-second response times, and complete visual control.",
+      stepsBadge: "02 • How It Works",
       stepsTitle: "Live on your site in under 2 minutes",
+      stepsSubtitle:
+        "Configure your workspace, fine-tune the widget appearance in Studio, and embed one async script tag.",
+      ctaBadge: "03 • Quick Launch",
       ctaBannerTitle: "Ready to upgrade your customer conversations?",
       ctaBannerDesc:
         "Spin up your workspace, fine-tune your widget colors and modules, and answer your first live chat in minutes.",

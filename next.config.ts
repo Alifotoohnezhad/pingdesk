@@ -27,7 +27,7 @@ const dashboardCsp = [
   "img-src 'self' data: blob: https:",
   "font-src 'self' https://fonts.gstatic.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  `script-src 'self'${isProd ? "" : " 'unsafe-inline' 'unsafe-eval'"}`,
+  `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
 ].join("; ");
 
@@ -40,7 +40,7 @@ const widgetDocumentBaselineCsp = [
   "img-src 'self' data: blob: https:",
   "font-src 'self' https://fonts.gstatic.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  `script-src 'self'${isProd ? "" : " 'unsafe-inline' 'unsafe-eval'"}`,
+  `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
   "connect-src 'self'",
 ].join("; ");
 
@@ -88,6 +88,17 @@ const nextConfig: NextConfig = {
         headers: [
           ...commonSecurityHeaders,
           { key: "Content-Security-Policy", value: widgetDocumentBaselineCsp },
+        ],
+      },
+      {
+        // Self-hosted immutable web fonts
+        source: "/fonts/:path*",
+        headers: [
+          ...commonSecurityHeaders,
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
         ],
       },
       {

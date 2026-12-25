@@ -1,11 +1,12 @@
-# Self-Hosted Persian Fonts (`IRANSansX`)
+# Self-Hosted Persian Fonts (`IRANSansWeb` / `IRANSansX`)
 
-PingDesk is pre-configured in `src/app/globals.css` with `@font-face` rules for **IRANSansX** (`local("IRANSansX")`, `local("IRANSans")`, and self-hosted `.woff2` files).
+PingDesk serves the self-hosted `.woff2` files in this directory via `@font-face` rules in `src/app/globals.css` with immutable browser caching (`next.config.ts`) and zero external CDN latency:
 
-To bundle your licensed **IRANSansX** font files directly with zero external CDN latency:
+- `IRANSansWeb_UltraLight.woff2` (weight `200`)
+- `IRANSansWeb_Light.woff2` (weight `300`)
+- `IRANSansWeb.woff2` (weight `400`)
+- `IRANSansWeb_Medium.woff2` (weight `500`)
+- `IRANSansWeb_Bold.woff2` (weights `600`–`700`)
+- `IRANSansWeb_Black.woff2` (weights `800`–`900`)
 
-1. Place your licensed `.woff2` files into this folder (`public/fonts/`):
-   - `IRANSansX-Regular.woff2` (weight `400`)
-   - `IRANSansX-Medium.woff2` (weight `500`)
-   - `IRANSansX-Bold.woff2` (weight `700`)
-2. Restart or rebuild the app — Persian (`html[lang="fa"]`) automatically renders with `IRANSansX` across all platforms and browsers.
+Note: Commercial `.woff2` binaries are excluded from Git via `.gitignore` so licensed font files are never exposed in public repositories.
