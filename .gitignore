@@ -1,12 +1,87 @@
-node_modules
-.next
-out
-build
-coverage
+# ==============================================================================
+# PingDesk — Production Security & Build .gitignore
+# ==============================================================================
+
+# --- Dependencies ---
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# --- Environment Variables & Secrets (STRICT: NEVER commit real credentials) ---
 .env
-.env*.local
+.env.*
 !.env.example
+*.env
+!*.env.example
+
+# --- Cryptographic Keys, Certificates & Cloud Credentials ---
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+*.secret
+*service-account*.json
+*credentials*.json
+supabase/.temp/
+supabase/.branches/
+
+# --- Commercial Licensed Font Binaries (Keep local only, never leak license) ---
+public/fonts/*.woff
+public/fonts/*.woff2
+public/fonts/*.ttf
+public/fonts/*.otf
+public/fonts/*.eot
+!public/fonts/README.md
+
+# --- Next.js & Build Outputs ---
+/.next/
+/out/
+/build/
+/dist/
+/.vercel/
+/.turbo/
+
+# --- TypeScript & Tool Caches ---
 *.tsbuildinfo
 next-env.d.ts
+.eslintcache
+
+# --- Testing & Coverage ---
+/coverage/
+/playwright-report/
+/test-results/
+blob-report/
+
+# --- Logs & Runtime Data ---
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+*.sqlite
+*.sqlite3
+*.db
+
+# --- Internal Review Notes (Local Only) ---
+docs/*_FA.md
+
+# --- OS & IDE Files ---
 .DS_Store
 Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
