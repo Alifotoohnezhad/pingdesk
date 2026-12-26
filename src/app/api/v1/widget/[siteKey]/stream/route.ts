@@ -1,8 +1,15 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { AppError, toSafeApiError } from "@/lib/errors/app-error";
-import { hashVisitorToken } from "@/lib/security/visitor-token";
+import { enforceRateLimit } from "@/lib/rate-limit/distributed-limiter";
+import { RATE_LIMIT_POLICIES } from "@/lib/rate-limit/rate-limiter";
+import { extractClientIp } from "@/lib/security/server-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  authenticateWidgetStreamRequest,
+  createWidgetSseStream,
+  parseLastEventSeq,
+} from "@/lib/widget/sse-stream";
 
 export const runtime = "nodejs";
 
@@ -10,99 +17,47 @@ export async function GET(req: NextRequest, context: { params: Promise<{ siteKey
   const requestId = crypto.randomUUID();
   try {
     const { siteKey } = await context.params;
+    const ip = extractClientIp(req);
+    const rate = await enforceRateLimit(
+      RATE_LIMIT_POLICIES.WIDGET_STREAM_IP,
+      `stream:${siteKey}:${ip}`,
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        toSafeApiError(
+          new AppError({
+            code: "RATE_LIMITED",
+            message: "Too many live stream requests. Please wait a moment.",
+            statusCode: 429,
+          }),
+          requestId,
+        ).body,
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+      );
+    }
+
     const conversationId = req.nextUrl.searchParams.get("conversationId");
     const authHeader = req.headers.get("authorization");
     const rawToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
-
-    if (!conversationId || !rawToken) {
-      throw new AppError({
-        code: "UNAUTHORIZED",
-        message: "Visitor authentication and conversationId are required.",
-        statusCode: 401,
-      });
-    }
+    const originHeader = req.headers.get("origin") ?? req.headers.get("referer");
+    const lastEventSeq = parseLastEventSeq(
+      req.headers.get("last-event-id") ?? req.nextUrl.searchParams.get("afterSeq"),
+    );
 
     const admin = createSupabaseAdminClient();
-    const { data: site } = await admin
-      .from("sites")
-      .select("id")
-      .eq("site_key", siteKey)
-      .eq("is_active", true)
-      .maybeSingle();
+    const streamContext = await authenticateWidgetStreamRequest({
+      admin,
+      siteKey,
+      conversationId,
+      rawToken,
+      originHeader,
+    });
 
-    if (!site) {
-      throw new AppError({ code: "NOT_FOUND", message: "Site not found.", statusCode: 404 });
-    }
-
-    const tokenHash = hashVisitorToken(rawToken);
-    const { data: session } = await admin
-      .from("visitor_sessions")
-      .select("visitor_identity_id")
-      .eq("site_id", site.id)
-      .eq("token_hash", tokenHash)
-      .is("revoked_at", null)
-      .gt("expires_at", new Date().toISOString())
-      .maybeSingle();
-
-    if (!session) {
-      throw new AppError({
-        code: "UNAUTHORIZED",
-        message: "Invalid or expired visitor session.",
-        statusCode: 401,
-      });
-    }
-
-    const { data: conv } = await admin
-      .from("conversations")
-      .select("id")
-      .eq("id", conversationId)
-      .eq("site_id", site.id)
-      .eq("visitor_identity_id", session.visitor_identity_id)
-      .maybeSingle();
-
-    if (!conv) {
-      throw new AppError({
-        code: "FORBIDDEN",
-        message: "Forbidden conversation.",
-        statusCode: 403,
-      });
-    }
-
-    const encoder = new TextEncoder();
-    const { data: initialMessages } = await admin
-      .from("messages")
-      .select("id, sender_type, body, created_at")
-      .eq("conversation_id", conversationId)
-      .eq("site_id", site.id)
-      .eq("is_internal_note", false)
-      .order("created_at", { ascending: true })
-      .limit(100);
-
-    const stream = new ReadableStream({
-      start(controller) {
-        const snapshotPayload = JSON.stringify({
-          type: "snapshot",
-          messages: initialMessages ?? [],
-        });
-        controller.enqueue(encoder.encode(`event: snapshot\ndata: ${snapshotPayload}\n\n`));
-
-        const heartbeat = setInterval(() => {
-          try {
-            controller.enqueue(encoder.encode(`: keep-alive ${Date.now()}\n\n`));
-          } catch {
-            clearInterval(heartbeat);
-          }
-        }, 15_000);
-
-        req.signal.addEventListener("abort", () => {
-          clearInterval(heartbeat);
-          try {
-            controller.close();
-          } catch {
-            // Stream already closed
-          }
-        });
-      },
+    const stream = createWidgetSseStream({
+      admin,
+      context: streamContext,
+      lastEventSeq,
+      signal: req.signal,
     });
 
     return new Response(stream, {
@@ -110,6 +65,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ siteKey
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
       },
     });
   } catch (error) {

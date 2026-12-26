@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
 import { enforceRateLimit } from "@/lib/rate-limit/distributed-limiter";
 import { RATE_LIMIT_POLICIES } from "@/lib/rate-limit/rate-limiter";
+import { isOriginAllowedForSite, normalizeHostname } from "@/lib/security/domain-validator";
 import { extractClientIp } from "@/lib/security/server-auth";
 import { generateVisitorTokenPair, hashVisitorToken } from "@/lib/security/visitor-token";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -46,14 +47,47 @@ export async function POST(req: NextRequest, context: { params: Promise<{ siteKe
     const admin = createSupabaseAdminClient();
     const { data: site } = await admin
       .from("sites")
-      .select("id, workspace_id")
+      .select(
+        "id, workspace_id, status, workspaces!inner ( status ), site_domains ( hostname, allow_subdomains )",
+      )
       .eq("site_key", siteKey)
-      .eq("is_active", true)
+      .eq("status", "ACTIVE")
       .maybeSingle();
 
-    if (!site) {
+    const wsStatus = (site?.workspaces as { status?: string } | null)?.status;
+    if (!site || wsStatus !== "ACTIVE") {
       throw new AppError({ code: "NOT_FOUND", message: "Site not found.", statusCode: 404 });
     }
+
+    const originHeader = req.headers.get("origin") ?? req.headers.get("referer");
+    const rules = (Array.isArray(site.site_domains) ? site.site_domains : []) as Array<{
+      hostname: string;
+      allow_subdomains: boolean;
+    }>;
+
+    if (rules.length > 0) {
+      const allowed = isOriginAllowedForSite({
+        originOrHost: originHeader,
+        rules: rules.map((r) => ({
+          hostname: r.hostname,
+          allowSubdomains: r.allow_subdomains,
+        })),
+        allowLocalhostInDev: process.env.NODE_ENV !== "production",
+      });
+
+      if (!allowed) {
+        throw new AppError({
+          code: "FORBIDDEN",
+          message: "Origin is not authorized for this widget.",
+          statusCode: 403,
+        });
+      }
+    }
+
+    const resolvedOriginHost =
+      normalizeHostname(originHeader ?? "") ??
+      normalizeHostname(req.headers.get("host") ?? "") ??
+      "unknown";
 
     const authHeader = req.headers.get("authorization");
     const providedToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
@@ -107,13 +141,22 @@ export async function POST(req: NextRequest, context: { params: Promise<{ siteKe
       const pair = generateVisitorTokenPair();
       issuedVisitorToken = pair.rawToken;
 
-      await admin.from("visitor_sessions").insert({
+      const { error: sessionErr } = await admin.from("visitor_sessions").insert({
         workspace_id: site.workspace_id,
         site_id: site.id,
         visitor_identity_id: visitorIdentityId,
         token_hash: pair.tokenHash,
+        origin_host: resolvedOriginHost,
         expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       });
+
+      if (sessionErr) {
+        throw new AppError({
+          code: "INTERNAL_ERROR",
+          message: "Could not initialize visitor session.",
+          statusCode: 500,
+        });
+      }
     }
 
     let conversationId = parsed.data.conversationId;
@@ -122,6 +165,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ siteKe
         .from("conversations")
         .select("id")
         .eq("id", conversationId)
+        .eq("workspace_id", site.workspace_id)
         .eq("site_id", site.id)
         .eq("visitor_identity_id", visitorIdentityId)
         .maybeSingle();
@@ -134,18 +178,33 @@ export async function POST(req: NextRequest, context: { params: Promise<{ siteKe
         });
       }
     } else {
+      let validatedDepartmentId: string | null = null;
+      if (parsed.data.departmentId) {
+        const { data: dept } = await admin
+          .from("departments")
+          .select("id")
+          .eq("id", parsed.data.departmentId)
+          .eq("workspace_id", site.workspace_id)
+          .eq("site_id", site.id)
+          .eq("is_enabled", true)
+          .maybeSingle();
+        if (dept) {
+          validatedDepartmentId = dept.id as string;
+        }
+      }
+
       const { data: createdConv, error: convErr } = await admin
         .from("conversations")
         .insert({
           workspace_id: site.workspace_id,
           site_id: site.id,
           visitor_identity_id: visitorIdentityId,
-          department_id: parsed.data.departmentId ?? null,
+          department_id: validatedDepartmentId,
           status: "OPEN",
           priority: "NORMAL",
           subject: parsed.data.content.slice(0, 70),
+          current_page_url: parsed.data.currentPageUrl ?? null,
           last_message_preview: parsed.data.content.slice(0, 140),
-          unread_count_agent: 1,
         })
         .select("id")
         .single();
@@ -160,12 +219,22 @@ export async function POST(req: NextRequest, context: { params: Promise<{ siteKe
       conversationId = createdConv.id as string;
     }
 
-    const { data: existingMsg } = await admin
+    const { data: existingMsg, error: existingErr } = await admin
       .from("messages")
-      .select("id, conversation_id, sender_type, body, created_at")
+      .select("id, conversation_id, seq_number, sender_type, content, created_at")
+      .eq("workspace_id", site.workspace_id)
+      .eq("site_id", site.id)
       .eq("conversation_id", conversationId)
       .eq("idempotency_key", parsed.data.idempotencyKey)
       .maybeSingle();
+
+    if (existingErr) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to verify message idempotency.",
+        statusCode: 500,
+      });
+    }
 
     if (existingMsg) {
       return NextResponse.json(
@@ -188,15 +257,37 @@ export async function POST(req: NextRequest, context: { params: Promise<{ siteKe
         site_id: site.id,
         conversation_id: conversationId,
         sender_type: "VISITOR",
-        body: parsed.data.content,
+        content: parsed.data.content,
         is_internal_note: false,
         idempotency_key: parsed.data.idempotencyKey,
-        delivery_status: "SENT",
       })
-      .select("id, conversation_id, sender_type, body, created_at")
+      .select("id, conversation_id, seq_number, sender_type, content, created_at")
       .single();
 
-    if (msgErr || !message) {
+    if (msgErr) {
+      if (msgErr.code === "23505") {
+        const { data: racedMsg } = await admin
+          .from("messages")
+          .select("id, conversation_id, seq_number, sender_type, content, created_at")
+          .eq("workspace_id", site.workspace_id)
+          .eq("site_id", site.id)
+          .eq("conversation_id", conversationId)
+          .eq("idempotency_key", parsed.data.idempotencyKey)
+          .maybeSingle();
+        if (racedMsg) {
+          return NextResponse.json(
+            createSuccessResponse(
+              {
+                conversationId,
+                message: racedMsg,
+                visitorToken: issuedVisitorToken,
+                deduplicated: true,
+              },
+              requestId,
+            ),
+          );
+        }
+      }
       throw new AppError({
         code: "INTERNAL_ERROR",
         message: "Failed to deliver message.",
@@ -204,15 +295,16 @@ export async function POST(req: NextRequest, context: { params: Promise<{ siteKe
       });
     }
 
-    await admin
-      .from("conversations")
-      .update({
-        last_message_at: message.created_at,
-        last_message_preview: parsed.data.content.slice(0, 140),
-      })
-      .eq("id", conversationId)
-      .eq("site_id", site.id);
+    if (!message) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to deliver message.",
+        statusCode: 500,
+      });
+    }
 
+    // Conversation last_message_at, last_message_preview, and updated_at are synced
+    // atomically inside PostgreSQL by trg_messages_sync_conversation on message INSERT.
     return NextResponse.json(
       createSuccessResponse(
         {

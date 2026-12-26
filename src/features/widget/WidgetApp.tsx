@@ -1,19 +1,31 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, Paperclip, Send, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Loader2,
+  Paperclip,
+  RotateCcw,
+  Send,
+  X,
+} from "lucide-react";
 import { useApp } from "@/components/providers/AppProviders";
 import { getAutoContrastForeground, hexWithOpacityToRgba } from "@/lib/utils/color";
 import type { PublicWidgetDepartment, WidgetServerData } from "@/lib/data/server-loaders";
 import type { WidgetConfigDto } from "@/lib/validation/schemas";
-
-interface WidgetMessage {
-  readonly id: string;
-  readonly sender_type: "VISITOR" | "AGENT" | "SYSTEM";
-  readonly body: string;
-  readonly created_at: string;
-  readonly status?: "SENDING" | "SENT" | "FAILED";
-}
+import {
+  applyMessageSendResult,
+  createOptimisticOutgoingMessage,
+  markMessageForRetry,
+  mergeIncomingSseMessages,
+  parseSseFrames,
+  submitWidgetMessage,
+  widgetServerMessageSchema,
+  type WidgetChatMessage,
+} from "./widget-client";
 
 function getDefaultConfig(isFa: boolean): WidgetConfigDto {
   return {
@@ -70,6 +82,14 @@ const FALLBACK_DEPARTMENTS: readonly PublicWidgetDepartment[] = [
   },
 ];
 
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  const hex = Date.now().toString(16).padStart(12, "0").slice(-12);
+  return `00000000-0000-4000-8000-${hex}`;
+}
+
 export function WidgetApp({
   siteKey,
   initialServerData,
@@ -89,29 +109,38 @@ export function WidgetApp({
       : FALLBACK_DEPARTMENTS,
   );
   const [selectedDeptId, setSelectedDeptId] = useState<string | null>(null);
-  const [customMessages, setCustomMessages] = useState<readonly WidgetMessage[]>([]);
+  const [customMessages, setCustomMessages] = useState<readonly WidgetChatMessage[]>([]);
   const [text, setText] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [visitorToken, setVisitorToken] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [offlineSubmitted, setOfflineSubmitted] = useState(false);
+  const [offlineSubmitting, setOfflineSubmitting] = useState(false);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
   const [offlineEmail, setOfflineEmail] = useState("");
   const [offlineNote, setOfflineNote] = useState("");
+  const [offlineIdempotencyKey, setOfflineIdempotencyKey] = useState<string>(() =>
+    generateIdempotencyKey(),
+  );
   const [mode, setMode] = useState<"chat" | "offline">("chat");
+
+  const lastSeqRef = useRef<number>(0);
 
   const config = serverConfig ?? getDefaultConfig(isFa);
   const selectedDept = departments.find((d) => d.id === selectedDeptId) ?? null;
 
-  const messages: readonly WidgetMessage[] = [
+  const messages: readonly WidgetChatMessage[] = [
     {
       id: "welcome",
-      sender_type: "AGENT",
-      body: t("سلام 👋 چطور می‌تونیم امروز کمکتون کنیم؟", "Hi 👋 How can we help you today?"),
-      created_at: "",
+      senderType: "AGENT",
+      content: t("سلام 👋 چطور می‌تونیم امروز کمکتون کنیم؟", "Hi 👋 How can we help you today?"),
+      createdAt: "",
       status: "SENT",
     },
     ...customMessages,
   ];
 
+  // Fetch published widget config & departments when not provided via SSR
   useEffect(() => {
     if (initialServerData?.config) {
       window.parent?.postMessage(
@@ -132,7 +161,6 @@ export function WidgetApp({
               config?: WidgetConfigDto | null;
               departments?: {
                 id: string;
-                slug: string;
                 name: string;
                 description: string;
                 emoji: string;
@@ -153,7 +181,7 @@ export function WidgetApp({
             setDepartments(
               res.data.departments.map((d) => ({
                 id: d.id,
-                slug: d.slug,
+                slug: d.id,
                 nameFa: d.name,
                 nameEn: d.name,
                 descFa: d.description,
@@ -166,70 +194,237 @@ export function WidgetApp({
         },
       )
       .catch(() => {
-        // Retain SSR/default preview config if DB isn't configured in local env
+        // Retain SSR/default preview config when API is unreachable
       });
     return () => {
       active = false;
     };
   }, [siteKey, initialServerData]);
 
+  // Authenticated Server-Sent Events subscription with Last-Event-ID reconnection
+  useEffect(() => {
+    if (!conversationId || !visitorToken || sessionExpired) return;
+
+    let cancelled = false;
+    let reconnectAttempt = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
+
+    const connect = async () => {
+      if (cancelled) return;
+      activeController = new AbortController();
+
+      try {
+        const url = `/api/v1/widget/${encodeURIComponent(siteKey)}/stream?conversationId=${encodeURIComponent(conversationId)}`;
+        const headers: Record<string, string> = {
+          Accept: "text/event-stream",
+          Authorization: `Bearer ${visitorToken}`,
+        };
+        if (lastSeqRef.current > 0) {
+          headers["Last-Event-ID"] = String(lastSeqRef.current);
+        }
+
+        const res = await fetch(url, {
+          method: "GET",
+          headers,
+          cache: "no-store",
+          signal: activeController.signal,
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          if (!cancelled) {
+            setSessionExpired(true);
+            setVisitorToken(null);
+          }
+          return;
+        }
+
+        if (!res.ok || !res.body) {
+          throw new Error(`SSE HTTP ${res.status}`);
+        }
+
+        reconnectAttempt = 0;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (!cancelled) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const parsed = parseSseFrames(buffer);
+          buffer = parsed.remainder;
+
+          for (const frame of parsed.frames) {
+            if (frame.id) {
+              const idSeq = Number.parseInt(frame.id, 10);
+              if (Number.isFinite(idSeq) && idSeq > lastSeqRef.current) {
+                lastSeqRef.current = idSeq;
+              }
+            }
+
+            if (frame.event === "session_expired") {
+              setSessionExpired(true);
+              setVisitorToken(null);
+              return;
+            }
+
+            if (frame.event === "snapshot" && frame.data) {
+              try {
+                const payload = JSON.parse(frame.data) as { messages?: unknown[] };
+                const validRows = (Array.isArray(payload.messages) ? payload.messages : [])
+                  .map((item) => widgetServerMessageSchema.safeParse(item))
+                  .filter((r) => r.success)
+                  .map((r) => r.data);
+
+                for (const r of validRows) {
+                  if (r.seq_number > lastSeqRef.current) lastSeqRef.current = r.seq_number;
+                }
+                if (validRows.length > 0) {
+                  setCustomMessages((prev) => mergeIncomingSseMessages(prev, validRows));
+                }
+              } catch {
+                // Ignore malformed SSE payload frame
+              }
+            } else if (frame.event === "message" && frame.data) {
+              try {
+                const payload = JSON.parse(frame.data) as { message?: unknown };
+                const checked = widgetServerMessageSchema.safeParse(payload.message);
+                if (checked.success) {
+                  if (checked.data.seq_number > lastSeqRef.current) {
+                    lastSeqRef.current = checked.data.seq_number;
+                  }
+                  setCustomMessages((prev) => mergeIncomingSseMessages(prev, [checked.data]));
+                }
+              } catch {
+                // Ignore malformed SSE payload frame
+              }
+            }
+          }
+        }
+      } catch {
+        // Will schedule bounded reconnect unless cancelled
+      }
+
+      if (!cancelled && reconnectAttempt < 12) {
+        reconnectAttempt += 1;
+        const baseDelayMs = Math.min(
+          15_000,
+          1_000 * Math.pow(2, Math.min(reconnectAttempt - 1, 4)),
+        );
+        const jitterMs = Math.floor(Math.random() * Math.min(1_000, baseDelayMs * 0.25));
+        reconnectTimer = setTimeout(() => {
+          void connect();
+        }, baseDelayMs + jitterMs);
+      }
+    };
+
+    void connect();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      activeController?.abort();
+    };
+  }, [siteKey, conversationId, visitorToken, sessionExpired]);
+
   const headerBg = hexWithOpacityToRgba(config.brandHex, config.opacity);
   const headerFg = getAutoContrastForeground(config.brandHex);
   const isDark = config.widgetTheme === "dark";
+
+  const dispatchMessage = useCallback(
+    async (params: { content: string; idempotencyKey: string }) => {
+      const result = await submitWidgetMessage({
+        siteKey,
+        content: params.content,
+        idempotencyKey: params.idempotencyKey,
+        conversationId,
+        departmentId: selectedDept?.id ?? null,
+        visitorToken,
+        currentPageUrl: typeof window !== "undefined" ? window.location.href : null,
+      });
+
+      if (result.ok) {
+        setSessionExpired(false);
+        setConversationId(result.conversationId);
+        if (result.visitorToken) {
+          setVisitorToken(result.visitorToken);
+        }
+        if (result.message.seq_number > lastSeqRef.current) {
+          lastSeqRef.current = result.message.seq_number;
+        }
+      } else if (result.statusCode === 401) {
+        setSessionExpired(true);
+        setVisitorToken(null);
+      }
+
+      setCustomMessages((prev) => applyMessageSendResult(prev, params.idempotencyKey, result));
+    },
+    [siteKey, conversationId, selectedDept?.id, visitorToken],
+  );
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = text.trim();
     if (!trimmed) return;
 
-    const idempotencyKey =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `00000000-0000-4000-8000-${Date.now().toString().slice(-12)}`;
-
-    const optimistic: WidgetMessage = {
-      id: idempotencyKey,
-      sender_type: "VISITOR",
-      body: trimmed,
-      created_at: new Date().toISOString(),
-      status: "SENDING",
-    };
+    const idempotencyKey = generateIdempotencyKey();
+    const optimistic = createOptimisticOutgoingMessage({
+      content: trimmed,
+      idempotencyKey,
+    });
 
     setCustomMessages((prev) => [...prev, optimistic]);
     setText("");
 
-    try {
-      const res = await fetch(`/api/v1/widget/${encodeURIComponent(siteKey)}/messages`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(visitorToken ? { Authorization: `Bearer ${visitorToken}` } : {}),
-        },
-        body: JSON.stringify({
-          ...(conversationId ? { conversationId } : {}),
-          ...(selectedDept ? { departmentId: selectedDept.id } : {}),
-          content: trimmed,
-          idempotencyKey,
-        }),
-      });
-      const data = (await res.json()) as {
-        success?: boolean;
-        data?: { conversationId?: string; visitorToken?: string | null };
-      };
-      if (res.ok && data.success && data.data) {
-        if (data.data.conversationId) setConversationId(data.data.conversationId);
-        if (data.data.visitorToken) setVisitorToken(data.data.visitorToken);
-        setCustomMessages((prev) =>
-          prev.map((m) => (m.id === idempotencyKey ? { ...m, status: "SENT" } : m)),
-        );
-      } else {
-        setCustomMessages((prev) =>
-          prev.map((m) => (m.id === idempotencyKey ? { ...m, status: "SENT" } : m)),
-        );
-      }
-    } catch {
-      setCustomMessages((prev) =>
-        prev.map((m) => (m.id === idempotencyKey ? { ...m, status: "FAILED" } : m)),
+    await dispatchMessage({ content: trimmed, idempotencyKey });
+  };
+
+  const handleRetry = async (idempotencyKey: string) => {
+    let targetContent: string | null = null;
+    setCustomMessages((prev) => {
+      const retried = markMessageForRetry(prev, idempotencyKey);
+      if (!retried) return prev;
+      targetContent = retried.target.content;
+      return retried.messages;
+    });
+
+    if (!targetContent) return;
+    await dispatchMessage({ content: targetContent, idempotencyKey });
+  };
+
+  const handleOfflineSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedEmail = offlineEmail.trim();
+    const trimmedNote = offlineNote.trim();
+    if (!trimmedEmail || !trimmedNote || offlineSubmitting) return;
+
+    setOfflineSubmitting(true);
+    setOfflineError(null);
+
+    const result = await submitWidgetMessage({
+      siteKey,
+      content: trimmedNote,
+      idempotencyKey: offlineIdempotencyKey,
+      departmentId: selectedDept?.id ?? null,
+      visitorToken,
+      visitorEmail: trimmedEmail,
+      currentPageUrl: typeof window !== "undefined" ? window.location.href : null,
+    });
+
+    setOfflineSubmitting(false);
+    if (result.ok) {
+      setConversationId(result.conversationId);
+      if (result.visitorToken) setVisitorToken(result.visitorToken);
+      setOfflineSubmitted(true);
+      setOfflineIdempotencyKey(generateIdempotencyKey());
+    } else {
+      setOfflineError(
+        t(
+          "ارسال پیام آفلاین ناموفق بود. لطفاً مجدداً تلاش کنید.",
+          "Could not submit offline message. Please try again.",
+        ),
       );
     }
   };
@@ -299,6 +494,18 @@ export function WidgetApp({
 
       {/* Body: Department Picker / Offline Form / Live Chat */}
       <div className="flex-1 overflow-y-auto p-4">
+        {sessionExpired ? (
+          <div className="mb-3 flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {t(
+                "نشست گفتگوی شما منقضی شده است. با ارسال پیام جدید، نشست تازه‌ای ایجاد می‌شود.",
+                "Your chat session expired. Send a new message to start a fresh session.",
+              )}
+            </span>
+          </div>
+        ) : null}
+
         {showDeptPicker ? (
           <div className="space-y-2.5">
             <p className="text-xs font-semibold opacity-75">
@@ -358,13 +565,12 @@ export function WidgetApp({
                 </p>
               </div>
             ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setOfflineSubmitted(true);
-                }}
-                className="space-y-3"
-              >
+              <form onSubmit={handleOfflineSubmit} className="space-y-3">
+                {offlineError ? (
+                  <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300">
+                    {offlineError}
+                  </p>
+                ) : null}
                 <input
                   type="email"
                   dir="ltr"
@@ -384,10 +590,13 @@ export function WidgetApp({
                 />
                 <button
                   type="submit"
+                  disabled={offlineSubmitting}
                   style={{ backgroundColor: config.brandHex, color: headerFg }}
-                  className="h-10 w-full cursor-pointer rounded-xl text-xs font-bold"
+                  className="h-10 w-full cursor-pointer rounded-xl text-xs font-bold disabled:opacity-60"
                 >
-                  {t("ثبت پیام آفلاین", "Send Offline Message")}
+                  {offlineSubmitting
+                    ? t("در حال ارسال...", "Submitting...")
+                    : t("ثبت پیام آفلاین", "Send Offline Message")}
                 </button>
               </form>
             )}
@@ -405,24 +614,51 @@ export function WidgetApp({
               <div
                 key={m.id}
                 style={
-                  m.sender_type === "VISITOR"
+                  m.senderType === "VISITOR"
                     ? { backgroundColor: config.brandHex, color: headerFg }
                     : undefined
                 }
                 className={[
                   "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed",
-                  m.sender_type === "VISITOR"
+                  m.senderType === "VISITOR"
                     ? "ms-auto rounded-ee-sm"
                     : isDark
                       ? "me-auto rounded-es-sm border border-[#202636] bg-[#171B26]"
                       : "me-auto rounded-es-sm border border-[#E2E8F0] bg-[#F1F5F9]",
                 ].join(" ")}
               >
-                <p>{m.body}</p>
-                {m.status === "FAILED" ? (
-                  <span className="mt-1 block text-[10px] text-rose-300">
-                    {t("خطا در ارسال", "Failed to send")}
-                  </span>
+                <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                {m.senderType === "VISITOR" ? (
+                  <div className="mt-1.5 flex items-center justify-end gap-2 text-[10px]">
+                    {m.status === "SENDING" ? (
+                      <span className="inline-flex items-center gap-1 opacity-80">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        {t("در حال ارسال...", "Sending...")}
+                      </span>
+                    ) : m.status === "SENT" ? (
+                      <span className="inline-flex items-center gap-1 opacity-80">
+                        <Check className="h-3 w-3" />
+                        {t("ارسال شد", "Sent")}
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-2 text-rose-200">
+                        <span className="inline-flex items-center gap-1 font-medium">
+                          <AlertCircle className="h-3 w-3" />
+                          {t("ارسال ناموفق", "Failed")}
+                        </span>
+                        {m.idempotencyKey ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleRetry(m.idempotencyKey!)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-black/25 px-2 py-0.5 font-semibold hover:bg-black/40"
+                          >
+                            <RotateCcw className="h-2.5 w-2.5" />
+                            {t("تلاش مجدد", "Retry")}
+                          </button>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
                 ) : null}
               </div>
             ))}
