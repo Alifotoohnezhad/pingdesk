@@ -11,7 +11,7 @@ export default async function WorkspaceBillingPage({
   readonly params: Promise<{ workspaceSlug: string }>;
 }) {
   const { workspaceSlug } = await params;
-  const { user, billing } = await getWorkspaceBillingData();
+  const { user, billing } = await getWorkspaceBillingData(workspaceSlug);
 
   return (
     <DashboardShell

@@ -11,7 +11,7 @@ export default async function WorkspacesManagementPage({
   readonly params: Promise<{ workspaceSlug: string }>;
 }) {
   const { workspaceSlug } = await params;
-  const { user, workspaces } = await getWorkspacesListData(workspaceSlug);
+  const { user, workspaces } = await getWorkspacesListData();
 
   return (
     <DashboardShell

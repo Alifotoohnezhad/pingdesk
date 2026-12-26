@@ -41,11 +41,17 @@ export default function OnboardingPage() {
     general: true,
   });
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleFinish = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
     setLoading(true);
     try {
+      const selectedDeptKeys = Object.entries(enabledDepts)
+        .filter(([, enabled]) => enabled)
+        .map(([key]) => key);
+
       const res = await fetch("/api/v1/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -53,35 +59,42 @@ export default function OnboardingPage() {
           name: workspaceName.trim(),
           slug: slug.trim().toLowerCase(),
           initialSiteName: siteName.trim(),
-          initialDomain: domain.trim(),
+          ...(domain.trim() ? { initialDomain: domain.trim() } : {}),
+          enabledDeptKeys: selectedDeptKeys,
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: { workspace?: { slug: string }; site?: { id: string } };
+        error?: { message?: string };
       };
-      if (res.ok && data.success && data.data?.workspace?.slug) {
-        pushToast({
-          title: t(
-            "فضای کاری و اولین سایت با موفقیت ساخته شد!",
-            "Workspace and first site created successfully!",
-          ),
-          variant: "success",
-        });
-        router.push(`/w/${data.data.workspace.slug}`);
+      if (!res.ok || !data.success || !data.data?.workspace?.slug) {
+        const msg =
+          data.error?.message ??
+          t(
+            "ساخت فضای کاری ناموفق بود. لطفاً اطلاعات را بررسی کرده و دوباره تلاش کنید.",
+            "Failed to create workspace. Please review your details and try again.",
+          );
+        setErrorMsg(msg);
+        pushToast({ title: msg, variant: "danger" });
         return;
       }
+
       pushToast({
-        title: t("هدایت به فضای کاری", "Opening workspace"),
-        description: t(
-          "برای ذخیره دائمی در دیتابیس، فایل .env.local را با کلیدهای Supabase تکمیل کنید.",
-          "Configure Supabase credentials in .env.local to persist workspaces to PostgreSQL.",
+        title: t(
+          "فضای کاری و اولین سایت با موفقیت ساخته شد!",
+          "Workspace and first site created successfully!",
         ),
-        variant: "info",
+        variant: "success",
       });
-      router.push(`/w/${slug.trim().toLowerCase() || "acme"}`);
+      router.push(`/w/${data.data.workspace.slug}`);
     } catch {
-      router.push(`/w/${slug.trim().toLowerCase() || "acme"}`);
+      const msg = t(
+        "خطا در برقراری ارتباط با سرور هنگام ساخت فضای کاری.",
+        "Network error creating workspace.",
+      );
+      setErrorMsg(msg);
+      pushToast({ title: msg, variant: "danger" });
     } finally {
       setLoading(false);
     }
@@ -221,6 +234,15 @@ export default function OnboardingPage() {
                     );
                   })}
                 </div>
+
+                {errorMsg ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2.5 text-xs text-[var(--danger-fg)]"
+                  >
+                    {errorMsg}
+                  </div>
+                ) : null}
 
                 <div className="flex items-center justify-between pt-4">
                   <Button type="button" variant="secondary" onClick={() => setStep(1)}>

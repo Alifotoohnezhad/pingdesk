@@ -11,7 +11,7 @@ export default async function SiteDiagnosticsPage({
   readonly params: Promise<{ workspaceSlug: string; siteId: string }>;
 }) {
   const { workspaceSlug, siteId } = await params;
-  const { user, diagnostics } = await getSiteDiagnosticsData(siteId);
+  const { user, diagnostics } = await getSiteDiagnosticsData(workspaceSlug, siteId);
 
   return (
     <DashboardShell

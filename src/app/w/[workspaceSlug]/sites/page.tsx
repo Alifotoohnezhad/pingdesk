@@ -11,7 +11,7 @@ export default async function WorkspaceSitesPage({
   readonly params: Promise<{ workspaceSlug: string }>;
 }) {
   const { workspaceSlug } = await params;
-  const { user, sites } = await getWorkspaceSitesData(workspaceSlug);
+  const { user, workspaceId, workspaceRole, sites } = await getWorkspaceSitesData(workspaceSlug);
 
   return (
     <DashboardShell
@@ -19,7 +19,12 @@ export default async function WorkspaceSitesPage({
       userName={user.authenticated ? user.fullName : undefined}
       userEmail={user.email}
     >
-      <WorkspaceSitesClient workspaceSlug={workspaceSlug} initialSites={sites} />
+      <WorkspaceSitesClient
+        workspaceId={workspaceId}
+        workspaceSlug={workspaceSlug}
+        workspaceRole={workspaceRole}
+        initialSites={sites}
+      />
     </DashboardShell>
   );
 }

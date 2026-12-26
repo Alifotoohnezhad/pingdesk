@@ -2,31 +2,29 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   BarChart3,
   Bell,
   Building2,
   Check,
   CheckCheck,
-  CheckCircle2,
   Clock,
   Copy,
   CreditCard,
   Globe,
   Inbox,
-  Info,
-  MessageSquare,
   Palette,
+  Pause,
+  Play,
   Plus,
-  Settings2,
-  Shield,
-  ShieldAlert,
+  RefreshCw,
   ShieldCheck,
-  Sliders,
   Star,
   Terminal,
-  TrendingUp,
+  Trash2,
   Users,
   Wrench,
 } from "lucide-react";
@@ -35,6 +33,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge, Breadcrumb, Card, Progress } from "@/components/ui/DataDisplay";
 import { Input, Switch } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Overlays";
+import { hasWorkspacePermission, type TenantRole } from "@/config/permissions";
 import type {
   AnalyticsServerData,
   BillingServerData,
@@ -45,60 +44,71 @@ import type {
   WorkspaceSiteItem,
 } from "@/lib/data/server-loaders";
 
+interface ApiEnvelope<T> {
+  readonly success?: boolean;
+  readonly data?: T;
+  readonly error?: { readonly message?: string };
+}
+
 export function WorkspaceOverviewClient({ data }: { readonly data: WorkspaceOverviewServerData }) {
   const { locale, t } = useApp();
   const { workspaceSlug, defaultSiteId } = data;
   const fmt = (n: number) =>
     locale === "fa" ? n.toLocaleString("fa-IR") : n.toLocaleString("en-US");
 
-  const quickActions = [
-    {
-      title: t("صندوق گفتگوی زنده", "Live Support Inbox"),
-      desc: t(
-        "پاسخ‌گویی لحظه‌ای به مشتریان با یادداشت داخلی و پاسخ آماده",
-        "Answer customer chats in real time with internal notes and slash macros",
-      ),
-      href: `/w/${workspaceSlug}/s/${defaultSiteId}/inbox`,
-      icon: Inbox,
-      badge: t(
-        `${fmt(data.activeConversationsCount)} گفتگوی فعال`,
-        `${data.activeConversationsCount} active chats`,
-      ),
-    },
-    {
-      title: t("استودیو ویجت", "Widget Studio"),
-      desc: t(
-        "تنظیم رنگ HEX/RGB/HSL، مدل لانچر و ماژول‌های ویجت",
-        "Customize HEX/RGB/HSL brand colors, launcher styles, and modular toggles",
-      ),
-      href: `/w/${workspaceSlug}/s/${defaultSiteId}/studio`,
-      icon: Palette,
-      badge: t(`v${data.widgetVersion} منتشرشده`, `v${data.widgetVersion} published`),
-    },
-    {
-      title: t("تیم و دپارتمان‌ها", "Team & Departments"),
-      desc: t(
-        "فعال‌سازی دپارتمان‌ها با چک‌باکس و تعیین کارشناس مجزا",
-        "Toggle departments safely via checkboxes and assign dedicated specialists",
-      ),
-      href: `/w/${workspaceSlug}/s/${defaultSiteId}/team`,
-      icon: Users,
-      badge: t(
-        `${fmt(data.activeDepartmentsCount)} بخش فعال`,
-        `${data.activeDepartmentsCount} active`,
-      ),
-    },
-    {
-      title: t("عیب‌یابی و کد نصب", "Diagnostics & Embed Code"),
-      desc: t(
-        "کپی اسکریپت زیر ۳ کیلوبایت و مدیریت دامنه‌های مجاز",
-        "Copy your sub-3KB embed script and manage strict allowed domains",
-      ),
-      href: `/w/${workspaceSlug}/s/${defaultSiteId}/diagnostics`,
-      icon: Wrench,
-      badge: t("دامنه امن", "Domain verified"),
-    },
-  ];
+  const quickActions = defaultSiteId
+    ? [
+        {
+          title: t("صندوق گفتگوی زنده", "Live Support Inbox"),
+          desc: t(
+            "پاسخ‌گویی لحظه‌ای به مشتریان با یادداشت داخلی و پاسخ آماده",
+            "Answer customer chats in real time with internal notes and slash macros",
+          ),
+          href: `/w/${workspaceSlug}/s/${defaultSiteId}/inbox`,
+          icon: Inbox,
+          badge: t(
+            `${fmt(data.activeConversationsCount)} گفتگوی فعال`,
+            `${data.activeConversationsCount} active chats`,
+          ),
+        },
+        {
+          title: t("استودیو ویجت", "Widget Studio"),
+          desc: t(
+            "تنظیم رنگ HEX/RGB/HSL، مدل لانچر و ماژول‌های ویجت",
+            "Customize HEX/RGB/HSL brand colors, launcher styles, and modular toggles",
+          ),
+          href: `/w/${workspaceSlug}/s/${defaultSiteId}/studio`,
+          icon: Palette,
+          badge:
+            data.widgetVersion > 0
+              ? t(`v${data.widgetVersion} منتشرشده`, `v${data.widgetVersion} published`)
+              : t("منتشرنشده", "Unpublished"),
+        },
+        {
+          title: t("تیم و دپارتمان‌ها", "Team & Departments"),
+          desc: t(
+            "فعال‌سازی دپارتمان‌ها و تعیین کارشناس مجزا",
+            "Manage site departments and assign dedicated specialists",
+          ),
+          href: `/w/${workspaceSlug}/s/${defaultSiteId}/team`,
+          icon: Users,
+          badge: t(
+            `${fmt(data.activeDepartmentsCount)} بخش فعال`,
+            `${data.activeDepartmentsCount} active`,
+          ),
+        },
+        {
+          title: t("عیب‌یابی و کد نصب", "Diagnostics & Embed Code"),
+          desc: t(
+            "کپی اسکریپت ویجت و مدیریت دامنه‌های مجاز CSP",
+            "Copy your embed script and manage strict CSP allowed domains",
+          ),
+          href: `/w/${workspaceSlug}/s/${defaultSiteId}/diagnostics`,
+          icon: Wrench,
+          badge: t("تنظیمات دامنه", "Domain rules"),
+        },
+      ]
+    : [];
 
   return (
     <div className="space-y-6">
@@ -112,137 +122,263 @@ export function WorkspaceOverviewClient({ data }: { readonly data: WorkspaceOver
           </h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
             {t(
-              "خلاصه وضعیت گفتگوهای زنده، سلامت SLA و دسترسی سریع به ابزارهای مدیریت سایت.",
-              "Real-time summary of active conversations, SLA health, and site management tools.",
+              "خلاصه وضعیت واقعی گفتگوها و دسترسی سریع به ابزارهای مدیریت سایت.",
+              "Live summary of active conversations and site management tools.",
             )}
           </p>
         </div>
-        <Link
-          href={`/w/${workspaceSlug}/s/${defaultSiteId}/inbox`}
-          className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary-bg)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--primary-hover)]"
-        >
-          <Inbox className="h-4 w-4" />
-          {t("ورود به صندوق گفتگو", "Open Live Inbox")}
-        </Link>
+        {defaultSiteId ? (
+          <Link
+            href={`/w/${workspaceSlug}/s/${defaultSiteId}/inbox`}
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary-bg)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--primary-hover)]"
+          >
+            <Inbox className="h-4 w-4" />
+            {t("ورود به صندوق گفتگو", "Open Live Inbox")}
+          </Link>
+        ) : (
+          <Link
+            href={`/w/${workspaceSlug}/sites`}
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary-bg)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--primary-hover)]"
+          >
+            <Plus className="h-4 w-4" />
+            {t("افزودن اولین سایت", "Add First Site")}
+          </Link>
+        )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          {
-            label: t("گفتگوهای باز", "Open Conversations"),
-            value: fmt(data.openConversationsCount),
-            icon: Inbox,
-            tone: "primary" as const,
-          },
-          {
-            label: t("میانگین پاسخ اولیه", "Avg. First Response"),
-            value: t(
-              `${fmt(data.avgFirstResponseSeconds)} ثانیه`,
-              `${data.avgFirstResponseSeconds}s`,
-            ),
-            icon: Clock,
-            tone: "success" as const,
-          },
-          {
-            label: t("رضایت مشتریان", "Customer CSAT"),
-            value: `${fmt(data.csatPercent)}${locale === "fa" ? "٪" : "%"}`,
-            icon: BarChart3,
-            tone: "info" as const,
-          },
-          {
-            label: t("وضعیت امنیت RLS", "RLS Security"),
-            value: t("فعال", "Active"),
-            icon: ShieldCheck,
-            tone: "success" as const,
-          },
-        ].map((s) => {
-          const Icon = s.icon;
-          return (
-            <Card key={s.label} elevated className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-[var(--text-muted)]">{s.label}</span>
-                <Icon className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-              </div>
-              <p className="mt-3 text-2xl font-extrabold">{s.value}</p>
-              <Badge tone={s.tone} className="mt-2">
-                {t("به‌روز", "Up to date")}
-              </Badge>
-            </Card>
-          );
-        })}
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        {quickActions.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Link key={card.href} href={card.href}>
-              <Card
-                elevated
-                className="group flex h-full flex-col justify-between p-5 transition-all hover:-translate-y-0.5 hover:border-[var(--primary-soft-border)]"
-              >
-                <div>
+      {!data.hasRealData ? (
+        <Card elevated className="p-6 text-xs text-[var(--text-muted)]">
+          {t(
+            "داده‌ای برای این فضای کاری در دسترس نیست. مطمئن شوید با حساب مجاز وارد شده‌اید.",
+            "No live workspace data available. Ensure you are signed in with an active workspace membership.",
+          )}
+        </Card>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                label: t("گفتگوهای باز", "Open Conversations"),
+                value: fmt(data.openConversationsCount),
+                icon: Inbox,
+                tone: "primary" as const,
+              },
+              {
+                label: t("میانگین پاسخ اولیه", "Avg. First Response"),
+                value:
+                  data.avgFirstResponseSeconds !== null
+                    ? t(
+                        `${fmt(data.avgFirstResponseSeconds)} ثانیه`,
+                        `${data.avgFirstResponseSeconds}s`,
+                      )
+                    : "—",
+                icon: Clock,
+                tone: "success" as const,
+              },
+              {
+                label: t("رضایت مشتریان", "Customer CSAT"),
+                value:
+                  data.csatPercent !== null
+                    ? `${fmt(data.csatPercent)}${locale === "fa" ? "٪" : "%"}`
+                    : "—",
+                icon: BarChart3,
+                tone: "info" as const,
+              },
+              {
+                label: t("دپارتمان‌های فعال", "Active Departments"),
+                value: fmt(data.activeDepartmentsCount),
+                icon: ShieldCheck,
+                tone: "success" as const,
+              },
+            ].map((s) => {
+              const Icon = s.icon;
+              return (
+                <Card key={s.label} elevated className="p-5">
                   <div className="flex items-center justify-between">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]">
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <Badge tone="neutral">{card.badge}</Badge>
+                    <span className="text-xs text-[var(--text-muted)]">{s.label}</span>
+                    <Icon className="h-4 w-4 text-[var(--primary-soft-fg)]" />
                   </div>
-                  <h2 className="mt-4 text-base font-bold group-hover:text-[var(--primary-soft-fg)]">
-                    {card.title}
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                    {card.desc}
-                  </p>
-                </div>
-                <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary-soft-fg)]">
-                  {t("باز کردن بخش", "Open section")}
-                  <ArrowLeft className="h-3.5 w-3.5 ltr:rotate-180" />
-                </span>
-              </Card>
-            </Link>
-          );
-        })}
-      </div>
+                  <p className="mt-3 text-2xl font-extrabold">{s.value}</p>
+                </Card>
+              );
+            })}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            {quickActions.map((card) => {
+              const Icon = card.icon;
+              return (
+                <Link key={card.href} href={card.href}>
+                  <Card
+                    elevated
+                    className="group flex h-full flex-col justify-between p-5 transition-all hover:-translate-y-0.5 hover:border-[var(--primary-soft-border)]"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]">
+                          <Icon className="h-5 w-5" />
+                        </span>
+                        <Badge tone="neutral">{card.badge}</Badge>
+                      </div>
+                      <h2 className="mt-4 text-base font-bold group-hover:text-[var(--primary-soft-fg)]">
+                        {card.title}
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                        {card.desc}
+                      </p>
+                    </div>
+                    <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary-soft-fg)]">
+                      {t("باز کردن بخش", "Open section")}
+                      <ArrowLeft className="h-3.5 w-3.5 ltr:rotate-180" />
+                    </span>
+                  </Card>
+                </Link>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
 export function WorkspaceSitesClient({
+  workspaceId,
   workspaceSlug,
+  workspaceRole,
   initialSites,
 }: {
+  readonly workspaceId: string | null;
   readonly workspaceSlug: string;
+  readonly workspaceRole: TenantRole | null;
   readonly initialSites: readonly WorkspaceSiteItem[];
 }) {
-  const { locale, t, pushToast } = useApp();
+  const { t, pushToast } = useApp();
   const [sites, setSites] = useState<readonly WorkspaceSiteItem[]>(initialSites);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [busySiteId, setBusySiteId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const addSite = () => {
-    if (!name.trim()) return;
-    const id = `site-${Date.now().toString(36)}`;
-    const trimmed = name.trim();
-    setSites((prev) => [
-      ...prev,
-      {
-        id,
-        nameFa: trimmed,
-        nameEn: trimmed,
-        domain: domain.trim() || "example.com",
-        key: `pk_live_${Math.random().toString(36).slice(2, 12)}`,
-        active: true,
-      },
-    ]);
-    setName("");
-    setDomain("");
-    setOpen(false);
-    pushToast({
-      title: t("سایت جدید با کلید اختصاصی ایجاد شد", "New site created with dedicated Site Key"),
-      variant: "success",
+  const canCreateSite = workspaceRole
+    ? hasWorkspacePermission(workspaceRole, "site:create")
+    : false;
+  const canManageSite = workspaceRole
+    ? hasWorkspacePermission(workspaceRole, "site:archive")
+    : false;
+
+  const refreshSites = async () => {
+    if (!workspaceId) return;
+    const res = await fetch(`/api/v1/sites?workspaceId=${encodeURIComponent(workspaceId)}`, {
+      cache: "no-store",
     });
+    const json = (await res.json().catch(() => ({}))) as ApiEnvelope<
+      Array<{
+        id: string;
+        name: string;
+        site_key: string;
+        status: "ACTIVE" | "PAUSED" | "ARCHIVED";
+        site_domains?: Array<{ hostname: string; allow_subdomains: boolean }>;
+      }>
+    >;
+    if (res.ok && json.success && Array.isArray(json.data)) {
+      setSites(
+        json.data.map((r) => ({
+          id: r.id,
+          name: r.name,
+          key: r.site_key,
+          status: r.status,
+          domains: (r.site_domains ?? []).map((d) => ({
+            hostname: d.hostname,
+            allowSubdomains: d.allow_subdomains,
+          })),
+        })),
+      );
+    }
+  };
+
+  const handleCreateSite = async () => {
+    if (!workspaceId || !name.trim() || !canCreateSite) return;
+    setCreating(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/v1/sites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId,
+          name: name.trim(),
+          ...(domain.trim() ? { hostname: domain.trim() } : {}),
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<{
+        id: string;
+        site_key: string;
+      }>;
+      if (!res.ok || !json.success || !json.data) {
+        const msg =
+          json.error?.message ?? t("ساخت سایت جدید ناموفق بود.", "Failed to create site.");
+        setErrorMsg(msg);
+        pushToast({ title: msg, variant: "danger" });
+        return;
+      }
+
+      setName("");
+      setDomain("");
+      setOpen(false);
+      await refreshSites();
+      pushToast({
+        title: t("سایت جدید با کلید سروری اختصاصی ایجاد شد", "Site created with server Site Key"),
+        variant: "success",
+      });
+    } catch {
+      const msg = t("خطای شبکه هنگام ساخت سایت.", "Network error creating site.");
+      setErrorMsg(msg);
+      pushToast({ title: msg, variant: "danger" });
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleToggleStatus = async (site: WorkspaceSiteItem) => {
+    if (!workspaceId || !canManageSite) return;
+    const nextStatus = site.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
+    setBusySiteId(site.id);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/v1/sites", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "status",
+          workspaceId,
+          siteId: site.id,
+          status: nextStatus,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
+      if (!res.ok || !json.success) {
+        const msg =
+          json.error?.message ?? t("تغییر وضعیت سایت ناموفق بود.", "Failed to change site status.");
+        setErrorMsg(msg);
+        pushToast({ title: msg, variant: "danger" });
+        return;
+      }
+      await refreshSites();
+      pushToast({
+        title:
+          nextStatus === "ACTIVE"
+            ? t("سایت مجدداً فعال شد", "Site activated")
+            : t("سایت متوقف (PAUSED) شد", "Site paused"),
+        variant: "success",
+      });
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setBusySiteId(null);
+    }
   };
 
   return (
@@ -252,91 +388,132 @@ export function WorkspaceSitesClient({
           <Breadcrumb
             items={[
               { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-              { label: t("مدیریت سایت‌ها", "Sites") },
+              { label: t("سایت‌ها", "Sites") },
             ]}
           />
           <h1 className="mt-2 text-2xl font-extrabold">
-            {t("وب‌سایت‌های متصل به این فضای کاری", "Websites Connected to This Workspace")}
+            {t("مدیریت وب‌سایت‌ها و کلیدها", "Websites & Site Keys")}
           </h1>
         </div>
-        <Button
-          variant="primary"
-          leftIcon={<Plus className="h-4 w-4" />}
-          onClick={() => setOpen(true)}
-        >
-          {t("افزودن سایت جدید", "Add New Site")}
-        </Button>
+        {canCreateSite ? (
+          <Button
+            variant="primary"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setOpen(true)}
+          >
+            {t("افزودن سایت جدید", "Add New Site")}
+          </Button>
+        ) : null}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {sites.map((s) => (
-          <Card key={s.id} elevated className="flex flex-col justify-between gap-4 p-5">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-base font-bold">
-                  <Globe className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-                  {locale === "fa" ? s.nameFa : s.nameEn}
-                </span>
-                <Badge tone={s.active ? "success" : "neutral"} dot>
-                  {s.active ? t("فعال", "Active") : t("آرشیو", "Archived")}
-                </Badge>
+      {errorMsg ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger-fg)]"
+        >
+          {errorMsg}
+        </div>
+      ) : null}
+
+      {sites.length === 0 ? (
+        <Card elevated className="p-8 text-center text-xs text-[var(--text-muted)]">
+          {t("هنوز سایتی در این فضای کاری ثبت نشده است.", "No sites found in this workspace yet.")}
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {sites.map((s) => (
+            <Card key={s.id} elevated className="space-y-4 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold">{s.name}</h2>
+                  <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">{s.key}</p>
+                </div>
+                <Badge tone={s.status === "ACTIVE" ? "success" : "warning"}>{s.status}</Badge>
               </div>
-              <p dir="ltr" className="mt-2 font-mono text-xs text-[var(--text-secondary)]">
-                {s.domain}
-              </p>
-              <p dir="ltr" className="mt-1 font-mono text-[11px] text-[var(--text-muted)]">
-                Site Key: {s.key}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2 border-t border-[var(--border-default)] pt-3">
-              <Link href={`/w/${workspaceSlug}/s/${s.id}/inbox`}>
-                <Button variant="soft" size="sm">
-                  {t("صندوق گفتگو", "Live Inbox")}
-                </Button>
-              </Link>
-              <Link href={`/w/${workspaceSlug}/s/${s.id}/studio`}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Settings2 className="h-3.5 w-3.5" />}
-                >
-                  {t("استودیو ویجت", "Widget Studio")}
-                </Button>
-              </Link>
-            </div>
-          </Card>
-        ))}
-      </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {s.domains.length === 0 ? (
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {t("هنوز دامنه مجازی ثبت نشده", "No allowed domains registered")}
+                  </span>
+                ) : (
+                  s.domains.map((d) => (
+                    <Badge key={d.hostname} tone="neutral">
+                      <Globe className="h-3 w-3" />
+                      {d.allowSubdomains ? `*.${d.hostname}` : d.hostname}
+                    </Badge>
+                  ))
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-default)] pt-3">
+                <Link href={`/w/${workspaceSlug}/s/${s.id}/inbox`}>
+                  <Button size="sm" variant="primary">
+                    {t("صندوق گفتگو", "Inbox")}
+                  </Button>
+                </Link>
+                <Link href={`/w/${workspaceSlug}/s/${s.id}/diagnostics`}>
+                  <Button size="sm" variant="secondary">
+                    {t("کد نصب و دامنه‌ها", "Embed & Domains")}
+                  </Button>
+                </Link>
+                {canManageSite && s.status !== "ARCHIVED" ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={busySiteId === s.id}
+                    leftIcon={
+                      s.status === "ACTIVE" ? (
+                        <Pause className="h-3.5 w-3.5" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )
+                    }
+                    onClick={() => void handleToggleStatus(s)}
+                  >
+                    {s.status === "ACTIVE"
+                      ? t("توقف (Pause)", "Pause")
+                      : t("فعال‌سازی", "Activate")}
+                  </Button>
+                ) : null}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
 
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title={t("ثبت وب‌سایت جدید", "Register New Website")}
-        footer={
-          <>
-            <Button variant="secondary" size="sm" onClick={() => setOpen(false)}>
-              {t("انصراف", "Cancel")}
-            </Button>
-            <Button variant="primary" size="sm" onClick={addSite}>
-              {t("ساخت سایت", "Create Site")}
-            </Button>
-          </>
-        }
+        title={t("افزودن وب‌سایت جدید", "Add New Website")}
       >
         <div className="space-y-4">
           <Input
-            label={t("نام وب‌سایت", "Website Name")}
+            label={t("نام سایت", "Site Name")}
             value={name}
             onChange={(e) => setName(e.target.value)}
+            placeholder={t("مثلاً: فروشگاه اصلی", "e.g. Main Storefront")}
           />
           <Input
-            label={t("دامنه مجاز", "Allowed Domain")}
+            label={t("دامنه مجاز (اختیاری)", "Allowed Domain (Optional)")}
             dir="ltr"
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
-            placeholder="app.example.com"
-            className="font-mono"
+            placeholder="shop.example.com"
           />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setOpen(false)}>
+              {t("انصراف", "Cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              loading={creating}
+              disabled={!name.trim()}
+              onClick={() => void handleCreateSite()}
+            >
+              {t("ساخت سایت", "Create Site")}
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>
@@ -350,34 +527,8 @@ export function WorkspacesListClient({
   readonly workspaceSlug: string;
   readonly initialWorkspaces: readonly WorkspaceListItem[];
 }) {
-  const { locale, t, pushToast } = useApp();
-  const [workspaces, setWorkspaces] = useState<readonly WorkspaceListItem[]>(initialWorkspaces);
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-
-  const createWorkspace = () => {
-    if (!name.trim() || !slug.trim()) return;
-    const trimmed = name.trim();
-    setWorkspaces((prev) => [
-      ...prev,
-      {
-        id: `ws-${Date.now()}`,
-        nameFa: trimmed,
-        nameEn: trimmed,
-        slug: slug.trim().toLowerCase(),
-        role: "OWNER",
-        sitesCount: 1,
-      },
-    ]);
-    setName("");
-    setSlug("");
-    setOpen(false);
-    pushToast({
-      title: t("فضای کاری جدید ایجاد شد", "New workspace created"),
-      variant: "success",
-    });
-  };
+  const router = useRouter();
+  const { t } = useApp();
 
   return (
     <div className="space-y-6">
@@ -390,82 +541,46 @@ export function WorkspacesListClient({
             ]}
           />
           <h1 className="mt-2 text-2xl font-extrabold">
-            {t("مدیریت فضاهای کاری (Workspaces)", "Manage Workspaces")}
+            {t("فضاهای کاری شما", "Your Workspaces")}
           </h1>
         </div>
         <Button
           variant="primary"
           leftIcon={<Plus className="h-4 w-4" />}
-          onClick={() => setOpen(true)}
+          onClick={() => router.push("/onboarding")}
         >
-          {t("ایجاد Workspace جدید", "New Workspace")}
+          {t("ساخت فضای کاری جدید", "Create Workspace")}
         </Button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {workspaces.map((ws) => (
-          <Card key={ws.id} elevated className="flex flex-col justify-between gap-4 p-5">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]">
-                  <Building2 className="h-5 w-5" />
-                </span>
-                <Badge tone="primary">{ws.role}</Badge>
-              </div>
-              <h2 className="mt-4 text-base font-bold">
-                {locale === "fa" ? ws.nameFa : ws.nameEn}
-              </h2>
-              <p dir="ltr" className="mt-1 font-mono text-xs text-[var(--text-muted)]">
-                /w/{ws.slug}
-              </p>
-            </div>
-            <div className="flex items-center justify-between border-t border-[var(--border-default)] pt-3 text-xs">
-              <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
-                <ShieldCheck className="h-3.5 w-3.5 text-[var(--success-fg)]" />
-                {t(`${ws.sitesCount} سایت ایزوله`, `${ws.sitesCount} isolated sites`)}
-              </span>
-              <Link
-                href={`/w/${ws.slug}`}
-                className="inline-flex items-center gap-1 font-semibold text-[var(--primary-soft-fg)] hover:underline"
+      {initialWorkspaces.length === 0 ? (
+        <Card elevated className="p-8 text-center text-xs text-[var(--text-muted)]">
+          {t("هنوز عضو هیچ فضای کاری نیستید.", "You do not belong to any active workspaces yet.")}
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {initialWorkspaces.map((ws) => (
+            <Link key={ws.id} href={`/w/${ws.slug}`}>
+              <Card
+                elevated
+                className="space-y-2 p-5 transition-all hover:border-[var(--primary-border)]"
               >
-                <span>{t("ورود", "Open")}</span>
-                <ArrowLeft className="h-3.5 w-3.5 ltr:rotate-180" />
-              </Link>
-            </div>
-          </Card>
-        ))}
-      </div>
-
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title={t("ساخت فضای کاری جدید", "Create New Workspace")}
-        footer={
-          <>
-            <Button variant="secondary" size="sm" onClick={() => setOpen(false)}>
-              {t("انصراف", "Cancel")}
-            </Button>
-            <Button variant="primary" size="sm" onClick={createWorkspace}>
-              {t("ایجاد", "Create")}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <Input
-            label={t("نام فضای کاری", "Workspace Name")}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <Input
-            label={t("شناسه یکتا (Slug)", "Unique Slug")}
-            dir="ltr"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
-            className="font-mono"
-          />
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-sm font-bold">
+                    <Building2 className="h-4 w-4 text-[var(--primary-soft-fg)]" />
+                    {ws.name}
+                  </span>
+                  <Badge tone="primary">{ws.role}</Badge>
+                </div>
+                <p className="font-mono text-xs text-[var(--text-muted)]">/{ws.slug}</p>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {t(`${ws.sitesCount} وب‌سایت`, `${ws.sitesCount} site(s)`)}
+                </p>
+              </Card>
+            </Link>
+          ))}
         </div>
-      </Modal>
+      )}
     </div>
   );
 }
@@ -477,8 +592,79 @@ export function WorkspaceNotificationsClient({
   readonly workspaceSlug: string;
   readonly initialItems: readonly NotificationServerItem[];
 }) {
-  const { locale, t } = useApp();
+  const { locale, t, pushToast } = useApp();
   const [items, setItems] = useState<readonly NotificationServerItem[]>(initialItems);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const reload = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/v1/notifications", { cache: "no-store" });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<
+        Array<{
+          id: string;
+          event_type: string;
+          title: string;
+          body: string;
+          link_path: string | null;
+          read_at: string | null;
+          created_at: string;
+        }>
+      >;
+      if (!res.ok || !json.success || !Array.isArray(json.data)) {
+        setErrorMsg(
+          json.error?.message ??
+            t("بارگذاری اعلان‌ها ناموفق بود.", "Failed to load notifications."),
+        );
+        return;
+      }
+      setItems(
+        json.data.map((n) => ({
+          id: n.id,
+          eventType: n.event_type,
+          title: n.title,
+          body: n.body,
+          linkPath: n.link_path,
+          readAt: n.read_at,
+          createdAt: n.created_at,
+        })),
+      );
+    } catch {
+      setErrorMsg(t("خطای شبکه هنگام دریافت اعلان‌ها.", "Network error loading notifications."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const markRead = async (ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/v1/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notificationIds: ids }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
+      if (!res.ok || !json.success) {
+        const msg =
+          json.error?.message ?? t("ثبت وضعیت خوانده‌شده ناموفق بود.", "Failed to mark as read.");
+        setErrorMsg(msg);
+        pushToast({ title: msg, variant: "danger" });
+        return;
+      }
+      await reload();
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unreadIds = items.filter((n) => !n.readAt).map((n) => n.id);
 
   return (
     <div className="space-y-6">
@@ -487,50 +673,78 @@ export function WorkspaceNotificationsClient({
           <Breadcrumb
             items={[
               { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-              { label: t("مرکز اعلان‌ها", "Notifications") },
+              { label: t("اعلان‌ها", "Notifications") },
             ]}
           />
           <h1 className="mt-2 text-2xl font-extrabold">
-            {t("مرکز اعلان‌ها (Notification Center)", "Notification Center")}
+            {t("مرکز اعلان‌ها", "Notification Center")}
           </h1>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<CheckCheck className="h-4 w-4" />}
-          onClick={() => setItems((prev) => prev.map((i) => ({ ...i, read: true })))}
-        >
-          {t("علامت‌گذاری همه به‌عنوان خوانده‌شده", "Mark all as read")}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={busy}
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={() => void reload()}
+          >
+            {t("بروزرسانی", "Refresh")}
+          </Button>
+          {unreadIds.length > 0 ? (
+            <Button
+              size="sm"
+              variant="primary"
+              loading={busy}
+              leftIcon={<CheckCheck className="h-3.5 w-3.5" />}
+              onClick={() => void markRead(unreadIds)}
+            >
+              {t("خواندن همه", "Mark All Read")}
+            </Button>
+          ) : null}
+        </div>
       </div>
 
-      <Card className="divide-y divide-[var(--border-default)]">
-        {items.map((n) => (
-          <div key={n.id} className="flex items-start justify-between gap-4 p-4">
-            <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]">
-                {n.type === "sla" ? (
-                  <ShieldAlert className="h-4 w-4" />
-                ) : (
-                  <Bell className="h-4 w-4" />
-                )}
-              </span>
-              <div>
+      {errorMsg ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger-fg)]"
+        >
+          {errorMsg}
+        </div>
+      ) : null}
+
+      <Card elevated className="divide-y divide-[var(--border-default)]">
+        {items.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 p-10 text-center text-xs text-[var(--text-muted)]">
+            <Bell className="h-6 w-6 opacity-40" />
+            {t("اعلان جدیدی ثبت نشده است.", "No notifications yet.")}
+          </div>
+        ) : (
+          items.map((n) => (
+            <div key={n.id} className="flex items-start justify-between gap-4 p-4">
+              <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <p className="text-sm font-bold">{locale === "fa" ? n.titleFa : n.titleEn}</p>
-                  {!n.read ? <Badge tone="primary">{t("جدید", "New")}</Badge> : null}
+                  <p className="text-sm font-bold">{n.title}</p>
+                  {!n.readAt ? <Badge tone="primary">{t("جدید", "Unread")}</Badge> : null}
                 </div>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {locale === "fa" ? n.bodyFa : n.bodyEn}
+                <p className="text-xs text-[var(--text-secondary)]">{n.body}</p>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {new Date(n.createdAt).toLocaleString(locale === "fa" ? "fa-IR" : "en-US")}
                 </p>
               </div>
+              {!n.readAt ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => void markRead([n.id])}
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </Button>
+              ) : null}
             </div>
-            <span className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--text-muted)]">
-              <Clock className="h-3 w-3" />
-              {locale === "fa" ? n.timeFa : n.timeEn}
-            </span>
-          </div>
-        ))}
+          ))
+        )}
       </Card>
     </div>
   );
@@ -543,9 +757,7 @@ export function WorkspaceBillingClient({
   readonly workspaceSlug: string;
   readonly billing: BillingServerData;
 }) {
-  const { locale, t } = useApp();
-  const fmt = (n: number) =>
-    locale === "fa" ? n.toLocaleString("fa-IR") : n.toLocaleString("en-US");
+  const { t } = useApp();
 
   return (
     <div className="space-y-6">
@@ -553,345 +765,233 @@ export function WorkspaceBillingClient({
         <Breadcrumb
           items={[
             { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-            { label: t("اشتراک و مصرف", "Plan & Usage") },
+            { label: t("اشتراک و سهمیه", "Billing & Quotas") },
           ]}
         />
         <h1 className="mt-2 text-2xl font-extrabold">
-          {t("اشتراک و مصرف منابع فضای کاری", "Workspace Plan & Resource Usage")}
+          {t("وضعیت اشتراک و مصرف واقعی", "Subscription & Live Usage")}
         </h1>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">
-          {t(
-            "معماری جداول subscription_plans، workspace_subscriptions و usage_records برای اتصال به درگاه پرداخت واقعی آماده است.",
-            "Database tables subscription_plans, workspace_subscriptions, and usage_records are wired for production billing webhooks.",
-          )}
-        </p>
       </div>
 
-      <Card elevated className="space-y-5 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]">
-              <CreditCard className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-base font-bold">
-                {t(
-                  `پلن فعلی: ${billing.planCode} (شروع رایگان)`,
-                  `Current Plan: ${billing.planCode} (Starter)`,
-                )}
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                {t(
-                  `تا ${fmt(billing.sitesLimit)} سایت، ${fmt(billing.agentsLimit)} پشتیبان هم‌زمان و ${fmt(billing.monthlyChatsLimit)} گفتگوی ماهانه`,
-                  `Up to ${billing.sitesLimit} sites, ${billing.agentsLimit} concurrent agents, and ${billing.monthlyChatsLimit} monthly chats`,
-                )}
-              </p>
-            </div>
-          </div>
-          <Badge tone="success" dot>
-            ACTIVE
-          </Badge>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-3">
-          <Progress
-            label={t(
-              `سایت‌های فعال (${fmt(billing.sitesUsed)} از ${fmt(billing.sitesLimit)})`,
-              `Active Sites (${billing.sitesUsed} of ${billing.sitesLimit})`,
-            )}
-            value={Math.round((billing.sitesUsed / Math.max(1, billing.sitesLimit)) * 100)}
-            tone="warning"
-          />
-          <Progress
-            label={t(
-              `اعضای تیم (${fmt(billing.agentsUsed)} از ${fmt(billing.agentsLimit)})`,
-              `Team Members (${billing.agentsUsed} of ${billing.agentsLimit})`,
-            )}
-            value={Math.round((billing.agentsUsed / Math.max(1, billing.agentsLimit)) * 100)}
-            tone="primary"
-          />
-          <Progress
-            label={t(
-              `گفتگوهای ماهانه (${fmt(billing.monthlyChatsUsed)} از ${fmt(billing.monthlyChatsLimit)})`,
-              `Monthly Chats (${billing.monthlyChatsUsed} of ${billing.monthlyChatsLimit})`,
-            )}
-            value={Math.round(
-              (billing.monthlyChatsUsed / Math.max(1, billing.monthlyChatsLimit)) * 100,
-            )}
-            tone="success"
-          />
-        </div>
-
-        <div className="flex items-start gap-2.5 rounded-xl border border-[var(--info-border)] bg-[var(--info-bg)] p-3.5 text-xs text-[var(--info-fg)]">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+      {!billing.available ? (
+        <Card elevated className="flex items-center gap-3 p-6 text-xs text-[var(--text-muted)]">
+          <CreditCard className="h-5 w-5 shrink-0 opacity-60" />
           <span>
             {t(
-              "ارتقای پلن به PRO یا ENTERPRISE پس از اتصال وب‌هوک درگاه پرداخت رسمی فعال می‌شود.",
-              "Upgrading to PRO or ENTERPRISE activates automatically once your payment provider webhook is connected.",
+              "اطلاعات اشتراک و Billing برای این فضای کاری هنوز در دسترس نیست.",
+              "Billing and subscription data is not available for this workspace yet.",
             )}
           </span>
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-export function WorkspaceSettingsClient({ workspaceSlug }: { readonly workspaceSlug: string }) {
-  const { locale, t, pushToast } = useApp();
-  const [wsName, setWsName] = useState(
-    locale === "fa" ? "تیم پشتیبانی PingDesk" : "PingDesk Support Team",
-  );
-  const [strictDomainCheck, setStrictDomainCheck] = useState(true);
-  const [auditRetention, setAuditRetention] = useState(true);
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <Breadcrumb
-          items={[
-            { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-            { label: t("تنظیمات فضای کاری", "Workspace Settings") },
-          ]}
-        />
-        <h1 className="mt-2 text-2xl font-extrabold">
-          {t("تنظیمات و امنیت فضای کاری", "Workspace Settings & Security")}
-        </h1>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-12">
-        <Card elevated className="space-y-4 p-5 lg:col-span-7">
-          <h2 className="flex items-center gap-2 text-sm font-bold">
-            <Sliders className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-            {t("مشخصات عمومی Workspace", "General Workspace Settings")}
-          </h2>
-          <Input
-            label={t("نام فضای کاری", "Workspace Name")}
-            value={wsName}
-            onChange={(e) => setWsName(e.target.value)}
-          />
-          <Switch
-            label={t(
-              "اعمال سخت‌گیرانه Origin & Allowed Domains",
-              "Strict Origin & Allowed Domains Enforcement",
-            )}
-            description={t(
-              "مسدودسازی درخواست‌های ویجت از دامنه‌های ثبت‌نشده",
-              "Block widget embed requests coming from unregistered origins",
-            )}
-            checked={strictDomainCheck}
-            onChange={setStrictDomainCheck}
-          />
-          <Switch
-            label={t("ثبت کامل Audit Logs", "Full Audit Log Retention")}
-            description={t(
-              "ثبت تمام تغییرات نقش‌ها، نشست‌ها و انتشار نسخه‌های ویجت",
-              "Record every RBAC change, session event, and widget release",
-            )}
-            checked={auditRetention}
-            onChange={setAuditRetention}
-          />
-          <Button
-            variant="primary"
-            onClick={() =>
-              pushToast({
-                title: t("تنظیمات فضای کاری ذخیره شد", "Workspace settings saved"),
-                variant: "success",
-              })
-            }
-          >
-            {t("ذخیره تنظیمات", "Save Settings")}
-          </Button>
         </Card>
+      ) : (
+        <Card elevated className="space-y-5 p-6">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-bold">
+              {t(`پلن فعال: ${billing.planCode}`, `Active Plan: ${billing.planCode}`)}
+            </span>
+            <Badge tone="success">{billing.status}</Badge>
+          </div>
 
-        <Card elevated className="space-y-3 p-5 lg:col-span-5">
-          <h2 className="flex items-center gap-2 text-sm font-bold">
-            <Shield className="h-4 w-4 text-[var(--success-fg)]" />
-            {t("تنظیمات حساب شخصی و امنیت", "Personal Account & Security")}
-          </h2>
-          <p className="text-xs text-[var(--text-muted)]">
-            {t(
-              "برای تغییر عکس پروفایل، رمز عبور، زبان، تم، نشست‌های فعال یا فعال‌سازی TOTP MFA به بخش تنظیمات حساب بروید:",
-              "Manage your profile avatar, password, interface language, theme, active sessions, and TOTP MFA:",
-            )}
-          </p>
-          <div className="flex flex-col gap-2 pt-2">
-            <Link href="/settings/profile">
-              <Button variant="secondary" className="w-full justify-start">
-                {t("پروفایل، رمز عبور، تم و زبان", "Profile, Password, Theme & Language")}
-              </Button>
-            </Link>
-            <Link href="/settings/security/mfa">
-              <Button variant="secondary" className="w-full justify-start">
-                {t("احراز هویت دو مرحله‌ای TOTP (MFA)", "Two-Factor Authenticator (TOTP MFA)")}
-              </Button>
-            </Link>
-            <Link href="/settings/security/sessions">
-              <Button variant="secondary" className="w-full justify-start">
-                {t("مدیریت نشست‌های فعال", "Active Sessions Management")}
-              </Button>
-            </Link>
-            <Link href="/settings/notifications">
-              <Button variant="secondary" className="w-full justify-start">
-                {t("تنظیمات اعلان‌ها", "Notification Preferences")}
-              </Button>
-            </Link>
+          <div className="space-y-4">
+            <div>
+              <div className="mb-1 flex justify-between text-xs">
+                <span>{t("سایت‌ها", "Sites")}</span>
+                <span>
+                  {billing.sitesUsed} / {billing.sitesLimit ?? "—"}
+                </span>
+              </div>
+              {billing.sitesLimit ? (
+                <Progress
+                  value={Math.min(100, Math.round((billing.sitesUsed / billing.sitesLimit) * 100))}
+                />
+              ) : null}
+            </div>
+
+            <div>
+              <div className="mb-1 flex justify-between text-xs">
+                <span>{t("اعضای فعال", "Active Members")}</span>
+                <span>
+                  {billing.agentsUsed} / {billing.agentsLimit ?? "—"}
+                </span>
+              </div>
+              {billing.agentsLimit ? (
+                <Progress
+                  value={Math.min(
+                    100,
+                    Math.round((billing.agentsUsed / billing.agentsLimit) * 100),
+                  )}
+                />
+              ) : null}
+            </div>
+
+            <div>
+              <div className="mb-1 flex justify-between text-xs">
+                <span>{t("گفتگوها", "Conversations")}</span>
+                <span>
+                  {billing.monthlyChatsUsed} / {billing.monthlyChatsLimit ?? "—"}
+                </span>
+              </div>
+              {billing.monthlyChatsLimit ? (
+                <Progress
+                  value={Math.min(
+                    100,
+                    Math.round((billing.monthlyChatsUsed / billing.monthlyChatsLimit) * 100),
+                  )}
+                />
+              ) : null}
+            </div>
           </div>
         </Card>
-      </div>
+      )}
     </div>
   );
 }
 
 export function SiteAnalyticsClient({
+  workspaceId,
   workspaceSlug,
-  analytics,
+  siteId,
+  analytics: initialAnalytics,
 }: {
+  readonly workspaceId: string | null;
   readonly workspaceSlug: string;
+  readonly siteId: string;
   readonly analytics: AnalyticsServerData;
 }) {
   const { locale, t } = useApp();
+  const [analytics, setAnalytics] = useState<AnalyticsServerData>(initialAnalytics);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fmt = (n: number) =>
     locale === "fa" ? n.toLocaleString("fa-IR") : n.toLocaleString("en-US");
 
-  const dayLabels =
-    locale === "fa"
-      ? ["شنبه", "یک‌شنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنج‌شنبه", "جمعه"]
-      : ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
-
-  const maxVal = Math.max(1, ...analytics.dailyCounts);
+  const handleRefresh = async () => {
+    if (!workspaceId) return;
+    setRefreshing(true);
+    setErrorMsg(null);
+    try {
+      const sp = new URLSearchParams({ workspaceId, siteId });
+      const res = await fetch(`/api/v1/analytics?${sp.toString()}`, { cache: "no-store" });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<
+        Omit<AnalyticsServerData, "available">
+      >;
+      if (!res.ok || !json.success || !json.data) {
+        setErrorMsg(
+          json.error?.message ?? t("بروزرسانی آمار ناموفق بود.", "Failed to refresh analytics."),
+        );
+        return;
+      }
+      setAnalytics({ ...json.data, available: true });
+    } catch {
+      setErrorMsg(t("خطای شبکه هنگام دریافت آمار.", "Network error refreshing analytics."));
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <Breadcrumb
             items={[
               { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-              { label: t("آنالیتیکس و SLA", "Analytics & SLA") },
+              { label: t("آمار و عملکرد", "Analytics") },
             ]}
           />
-          <h1 className="mt-2 text-2xl font-extrabold">
-            {t("گزارش عملکرد پشتیبانی و SLA", "Support Performance & SLA Analytics")}
-          </h1>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            {t(
-              "شاخص‌های زمان اولین پاسخ (FRT)، رضایت مشتریان (CSAT) و حجم گفتگو به تفکیک دپارتمان.",
-              "Track First Response Time (FRT), CSAT scores, SLA compliance, and volume by department.",
-            )}
-          </p>
-        </div>
-        <Badge tone="info">
-          {t("API متصل: /api/v1/analytics", "Connected: /api/v1/analytics")}
-        </Badge>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          {
-            label: t("کل گفتگوهای هفته", "Weekly Conversations"),
-            val: fmt(analytics.totalWeeklyChats),
-            delta: `+${fmt(analytics.weeklyDeltaPct)}${locale === "fa" ? "٪" : "%"}`,
-            icon: MessageSquare,
-            tone: "primary" as const,
-          },
-          {
-            label: t("میانگین اولین پاسخ (FRT)", "Avg. First Response (FRT)"),
-            val: t(
-              `${fmt(analytics.avgFirstResponseSeconds)} ثانیه`,
-              `${analytics.avgFirstResponseSeconds}s`,
-            ),
-            delta: t("هدف < ۶۰s", "Target < 60s"),
-            icon: Clock,
-            tone: "success" as const,
-          },
-          {
-            label: t("نرخ رعایت SLA", "SLA Compliance Rate"),
-            val: `${analytics.slaCompliancePct}%`,
-            delta: "+2.1%",
-            icon: CheckCircle2,
-            tone: "success" as const,
-          },
-          {
-            label: t("رضایت مشتری (CSAT)", "Customer CSAT"),
-            val: `${analytics.csatScore} / 5`,
-            delta: t(`${fmt(analytics.csatVotes)} رأی`, `${analytics.csatVotes} ratings`),
-            icon: Star,
-            tone: "warning" as const,
-          },
-        ].map((kpi) => {
-          const Icon = kpi.icon;
-          return (
-            <Card key={kpi.label} elevated className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-[var(--text-muted)]">{kpi.label}</span>
-                <Icon className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-              </div>
-              <p className="mt-3 text-2xl font-extrabold">{kpi.val}</p>
-              <Badge tone={kpi.tone} className="mt-2">
-                {kpi.delta}
+          <div className="mt-2 flex items-center gap-2">
+            <h1 className="text-2xl font-extrabold">
+              {t("گزارش عملکرد پشتیبانی", "Support Analytics")}
+            </h1>
+            {analytics.scope ? (
+              <Badge tone="primary">
+                {analytics.scope === "SITE"
+                  ? t("دامنه کل سایت (SITE)", "Scope: SITE")
+                  : t("دامنه گفتگوهای من (SELF)", "Scope: SELF")}
               </Badge>
-            </Card>
-          );
-        })}
+            ) : null}
+          </div>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={refreshing}
+          disabled={!workspaceId}
+          leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+          onClick={() => void handleRefresh()}
+        >
+          {t("بروزرسانی آمار", "Refresh Analytics")}
+        </Button>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <Card elevated className="p-5 lg:col-span-7">
-          <div className="mb-5 flex items-center justify-between">
-            <div>
-              <h2 className="flex items-center gap-2 text-sm font-bold">
-                <TrendingUp className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-                {t("روند روزانه گفتگوها (۷ روز اخیر)", "Daily Conversation Volume (Last 7 Days)")}
-              </h2>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {t(
-                  "نمودار سبک بدون بار اضافی روی باندل جاوااسکریپت",
-                  "Zero-dependency lightweight chart with instant SSR hydration",
-                )}
-              </p>
-            </div>
-          </div>
+      {errorMsg ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger-fg)]"
+        >
+          {errorMsg}
+        </div>
+      ) : null}
 
-          <div className="grid h-56 grid-cols-7 items-end gap-3 pt-4">
-            {analytics.dailyCounts.map((count, idx) => {
-              const heightPct = Math.round((count / maxVal) * 100);
-              const day = dayLabels[idx] ?? `D${idx + 1}`;
-              return (
-                <div key={day} className="flex h-full flex-col items-center justify-end gap-2">
-                  <span className="font-mono text-[11px] font-semibold text-[var(--text-secondary)]">
-                    {count}
-                  </span>
-                  <div className="flex h-full w-full items-end rounded-xl bg-[var(--bg-subtle)] p-1">
-                    <div
-                      style={{ height: `${heightPct}%` }}
-                      className="w-full rounded-lg bg-gradient-to-t from-[#4F46E5] to-[#22D3EE] transition-all"
-                    />
-                  </div>
-                  <span className="text-[10px] text-[var(--text-muted)]">{day}</span>
-                </div>
-              );
-            })}
-          </div>
+      {!analytics.available ? (
+        <Card elevated className="p-8 text-center text-xs text-[var(--text-muted)]">
+          {t(
+            "آمار تجمیعی برای این سایت در دسترس نیست (سایت غیرفعال یا فاقد دسترسی).",
+            "Aggregate analytics are currently unavailable for this site.",
+          )}
         </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card elevated className="p-5">
+            <p className="text-xs text-[var(--text-muted)]">
+              {t("کل گفتگوها", "Total Conversations")}
+            </p>
+            <p className="mt-2 text-2xl font-extrabold">{fmt(analytics.totalConversations)}</p>
+            <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+              {t(
+                `باز: ${fmt(analytics.openConversations)} • در انتظار: ${fmt(analytics.pendingConversations)} • حل‌شده: ${fmt(analytics.resolvedConversations)}`,
+                `Open: ${analytics.openConversations} • Pending: ${analytics.pendingConversations} • Resolved: ${analytics.resolvedConversations}`,
+              )}
+            </p>
+          </Card>
 
-        <Card elevated className="space-y-4 p-5 lg:col-span-5">
-          <h2 className="text-sm font-bold">
-            {t("توزیع بار و SLA بر اساس دپارتمان", "Workload & SLA by Department")}
-          </h2>
-          {analytics.departmentSla.map((dept) => (
-            <Progress
-              key={dept.nameEn}
-              label={`${dept.emoji} ${locale === "fa" ? dept.nameFa : dept.nameEn} (${t(
-                `${fmt(dept.chats)} گفتگو`,
-                `${dept.chats} chats`,
-              )})`}
-              value={dept.slaPct}
-              tone={dept.tone}
-            />
-          ))}
-        </Card>
-      </div>
+          <Card elevated className="p-5">
+            <p className="text-xs text-[var(--text-muted)]">
+              {t("میانگین اولین پاسخ", "Avg. First Response")}
+            </p>
+            <p className="mt-2 text-2xl font-extrabold">
+              {t(
+                `${fmt(analytics.avgFirstResponseSeconds)} ثانیه`,
+                `${analytics.avgFirstResponseSeconds}s`,
+              )}
+            </p>
+          </Card>
+
+          <Card elevated className="p-5">
+            <p className="text-xs text-[var(--text-muted)]">
+              {t("میانگین رضایت (CSAT)", "Avg. CSAT")}
+            </p>
+            <p className="mt-2 flex items-center gap-1.5 text-2xl font-extrabold">
+              <Star className="h-5 w-5 text-amber-400" />
+              {analytics.avgCsat !== null ? analytics.avgCsat.toFixed(2) : "—"}
+            </p>
+            <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+              {t(`${fmt(analytics.csatCount)} رأی ثبت‌شده`, `${analytics.csatCount} rating(s)`)}
+            </p>
+          </Card>
+
+          <Card elevated className="p-5">
+            <p className="text-xs text-[var(--text-muted)]">
+              {t("نرخ حل‌وفصل", "Resolution Rate")}
+            </p>
+            <p className="mt-2 text-2xl font-extrabold">
+              {analytics.totalConversations > 0
+                ? `${Math.round((analytics.resolvedConversations / analytics.totalConversations) * 100)}%`
+                : "—"}
+            </p>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }
@@ -904,27 +1004,92 @@ export function SiteDiagnosticsClient({
   readonly diagnostics: DiagnosticsServerData;
 }) {
   const { t, pushToast } = useApp();
-  const [domains, setDomains] = useState<readonly string[]>(diagnostics.allowedDomains);
-  const [newDomain, setNewDomain] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [domains, setDomains] = useState(diagnostics.allowedDomains);
+  const [newHost, setNewHost] = useState("");
+  const [allowSubdomains, setAllowSubdomains] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const scriptTag = `<script src="${diagnostics.hostUrl}/widget.js" data-site="${diagnostics.siteKey}" async></script>`;
+  const snippet = diagnostics.siteKey
+    ? `<script src="${diagnostics.hostUrl}/widget.js" data-site="${diagnostics.siteKey}" async></script>`
+    : null;
 
-  const addDomain = (e: React.FormEvent) => {
+  const handleAddDomain = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned =
-      newDomain
-        .trim()
-        .toLowerCase()
-        .replace(/^https?:\/\//, "")
-        .split("/")[0] ?? "";
-    if (!cleaned || domains.includes(cleaned)) return;
-    setDomains((prev) => [...prev, cleaned]);
-    setNewDomain("");
-    pushToast({
-      title: t(`دامنه ${cleaned} به لیست مجاز اضافه شد`, `Domain ${cleaned} added to allowlist`),
-      variant: "success",
-    });
+    if (!diagnostics.workspaceId || !newHost.trim()) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/v1/sites", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add_domain",
+          workspaceId: diagnostics.workspaceId,
+          siteId: diagnostics.siteId,
+          hostname: newHost.trim(),
+          allowSubdomains,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<{
+        hostname: string;
+        allow_subdomains: boolean;
+      }>;
+      if (!res.ok || !json.success || !json.data) {
+        const msg = json.error?.message ?? t("ثبت دامنه ناموفق بود.", "Failed to add domain.");
+        setErrorMsg(msg);
+        pushToast({ title: msg, variant: "danger" });
+        return;
+      }
+      const added = json.data;
+      setDomains((prev) => [
+        ...prev.filter((d) => d.hostname !== added.hostname),
+        { hostname: added.hostname, allowSubdomains: added.allow_subdomains },
+      ]);
+      setNewHost("");
+      pushToast({
+        title: t("دامنه مجاز در دیتابیس و CSP ثبت شد", "Allowed domain saved and active in CSP"),
+        variant: "success",
+      });
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveDomain = async (hostname: string) => {
+    if (!diagnostics.workspaceId) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/v1/sites", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "remove_domain",
+          workspaceId: diagnostics.workspaceId,
+          siteId: diagnostics.siteId,
+          hostname,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
+      if (!res.ok || !json.success) {
+        const msg = json.error?.message ?? t("حذف دامنه ناموفق بود.", "Failed to remove domain.");
+        setErrorMsg(msg);
+        pushToast({ title: msg, variant: "danger" });
+        return;
+      }
+      setDomains((prev) => prev.filter((d) => d.hostname !== hostname));
+      pushToast({
+        title: t("دامنه حذف شد و فوراً از CSP برداشته شد", "Domain removed from CSP immediately"),
+        variant: "info",
+      });
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -933,125 +1098,165 @@ export function SiteDiagnosticsClient({
         <Breadcrumb
           items={[
             { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-            { label: t("عیب‌یابی نصب ویجت", "Install Diagnostics") },
+            { label: t("کد نصب و دامنه‌های مجاز", "Embed & Allowed Domains") },
           ]}
         />
         <h1 className="mt-2 text-2xl font-extrabold">
-          {t("وضعیت نصب و دامنه‌های مجاز ویجت", "Widget Embed Status & Allowed Domains")}
+          {t("کد نصب ویجت و مدیریت دامنه‌های مجاز (CSP)", "Widget Embed & CSP Allowed Domains")}
         </h1>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">
+      </div>
+
+      {!snippet ? (
+        <Card elevated className="flex items-center gap-2 p-6 text-xs text-[var(--warning-fg)]">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
           {t(
-            "تنها دامنه‌هایی که اینجا ثبت شوند اجازه بارگذاری ویجت و ارسال پیام به این سایت را دارند.",
-            "Only registered domains below are permitted to load your widget and exchange messages.",
+            "کلید سایت یافت نشد یا دسترسی شما به این سایت تایید نشده است.",
+            "Site key unavailable or access denied.",
+          )}
+        </Card>
+      ) : (
+        <>
+          <Card elevated className="space-y-3 p-5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-sm font-bold">
+                <Terminal className="h-4 w-4 text-[var(--primary-soft-fg)]" />
+                {t("اسکریپت نصب ویجت", "Embed Script")}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                leftIcon={<Copy className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  void navigator.clipboard.writeText(snippet);
+                  pushToast({
+                    title: t("کد نصب کپی شد", "Embed script copied"),
+                    variant: "success",
+                  });
+                }}
+              >
+                {t("کپی کد", "Copy")}
+              </Button>
+            </div>
+            <pre
+              dir="ltr"
+              className="overflow-x-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3.5 font-mono text-xs text-[var(--text-primary)]"
+            >
+              {snippet}
+            </pre>
+          </Card>
+
+          <Card elevated className="space-y-4 p-5">
+            <h2 className="text-sm font-bold">
+              {t(
+                "دامنه‌های مجاز برای Embed (هدر CSP frame-ancestors)",
+                "Allowed Embed Domains (CSP frame-ancestors)",
+              )}
+            </h2>
+
+            {errorMsg ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2.5 text-xs text-[var(--danger-fg)]"
+              >
+                {errorMsg}
+              </div>
+            ) : null}
+
+            <form onSubmit={(e) => void handleAddDomain(e)} className="space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[220px] flex-1">
+                  <Input
+                    label={t("دامنه جدید", "New Hostname")}
+                    dir="ltr"
+                    value={newHost}
+                    onChange={(e) => setNewHost(e.target.value)}
+                    placeholder="shop.example.com"
+                  />
+                </div>
+                <Button type="submit" variant="primary" loading={busy} disabled={!newHost.trim()}>
+                  {t("افزودن دامنه", "Add Domain")}
+                </Button>
+              </div>
+              <Switch
+                label={t("اجازه به زیردامنه‌ها (*.domain)", "Allow Subdomains (*.domain)")}
+                checked={allowSubdomains}
+                onChange={setAllowSubdomains}
+              />
+            </form>
+
+            <div className="space-y-2 border-t border-[var(--border-default)] pt-3">
+              {domains.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  {t(
+                    "هیچ دامنه‌ای ثبت نشده است. در محیط Production تا زمان ثبت دامنه، هدر frame-ancestors 'none' اعمال می‌شود.",
+                    "No domains registered. In production, framing fails closed to frame-ancestors 'none' until at least one domain is registered.",
+                  )}
+                </p>
+              ) : (
+                domains.map((d) => (
+                  <div
+                    key={d.hostname}
+                    className="flex items-center justify-between rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs"
+                  >
+                    <span dir="ltr" className="font-mono">
+                      {d.allowSubdomains ? `https://*.${d.hostname}` : `https://${d.hostname}`}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy}
+                      leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                      onClick={() => void handleRemoveDomain(d.hostname)}
+                    >
+                      {t("حذف", "Remove")}
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function WorkspaceSettingsClient({ workspaceSlug }: { readonly workspaceSlug: string }) {
+  const { t } = useApp();
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Breadcrumb
+          items={[
+            { label: workspaceSlug, href: `/w/${workspaceSlug}` },
+            { label: t("تنظیمات فضای کاری", "Workspace Settings") },
+          ]}
+        />
+        <h1 className="mt-2 text-2xl font-extrabold">
+          {t("تنظیمات فضای کاری", "Workspace Settings")}
+        </h1>
+      </div>
+
+      <Card elevated className="space-y-4 p-6">
+        <p className="text-xs text-[var(--text-secondary)]">
+          {t(
+            `شناسه فضای کاری فعلی: ${workspaceSlug}. برای مدیریت سایت‌ها، دامنه‌های مجاز یا تنظیمات حساب کاربری از بخش‌های زیر استفاده کنید.`,
+            `Current workspace slug: ${workspaceSlug}. Manage sites, allowed domains, or personal account security below.`,
           )}
         </p>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-12">
-        <Card elevated className="space-y-4 p-5 lg:col-span-7">
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-sm font-bold">
-              <Terminal className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-              {t("اسکریپت اختصاصی سایت", "Dedicated Site Embed Script")}
-            </h2>
-            <Badge tone="success" dot>
-              {t("widget.js آماده", "widget.js ready")} (<span className="font-mono">&lt;3KB</span>)
-            </Badge>
-          </div>
-
-          <pre
-            dir="ltr"
-            className="overflow-x-auto rounded-xl border border-[var(--border-strong)] bg-[#0A0D14] p-4 font-mono text-xs text-slate-200"
-          >
-            <code>{scriptTag}</code>
-          </pre>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-xs text-[var(--text-muted)]">
-              Site Key: {diagnostics.siteKey}
-            </span>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={
-                copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />
-              }
-              onClick={async () => {
-                await navigator.clipboard.writeText(scriptTag).catch(() => {});
-                setCopied(true);
-                pushToast({
-                  title: t("کد نصب کپی شد", "Embed script copied"),
-                  variant: "success",
-                });
-                window.setTimeout(() => setCopied(false), 2000);
-              }}
-            >
-              {copied ? t("کپی شد", "Copied") : t("کپی اسکریپت", "Copy Script")}
-            </Button>
-          </div>
-
-          <div className="grid gap-3 pt-2 sm:grid-cols-2">
-            {[
-              t(
-                "هدر CSP frame-ancestors اختصاصی فعال است",
-                "Per-site CSP frame-ancestors policy active",
-              ),
-              t(
-                "محدودیت Origin و Referer در API بررسی می‌شود",
-                "Origin & Referer validation enforced in API",
-              ),
-              t("هیچ Cookie شخص ثالثی ساخته نمی‌شود", "Zero third-party cookies required"),
-              t("بارگذاری کاملاً Async بدون افت سرعت LCP", "100% async load with zero LCP impact"),
-            ].map((check) => (
-              <div
-                key={check}
-                className="flex items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3 text-xs"
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success-fg)]" />
-                <span>{check}</span>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card elevated className="space-y-4 p-5 lg:col-span-5">
-          <h2 className="flex items-center gap-2 text-sm font-bold">
-            <ShieldCheck className="h-4 w-4 text-[var(--success-fg)]" />
-            {t("دامنه‌های مجاز (Allowed Domains)", "Allowed Domains")}
-          </h2>
-
-          <form onSubmit={addDomain} className="flex items-end gap-2">
-            <div className="flex-1">
-              <Input
-                label={t("افزودن دامنه جدید", "Add Allowed Domain")}
-                dir="ltr"
-                value={newDomain}
-                onChange={(e) => setNewDomain(e.target.value)}
-                placeholder="example.com"
-                className="font-mono text-xs"
-              />
-            </div>
-            <Button type="submit" variant="primary" leftIcon={<Plus className="h-4 w-4" />}>
-              {t("افزودن", "Add")}
-            </Button>
-          </form>
-
-          <div className="space-y-2">
-            {domains.map((dom) => (
-              <div
-                key={dom}
-                className="flex items-center justify-between rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs"
-              >
-                <span dir="ltr" className="flex items-center gap-2 font-mono">
-                  <Globe className="h-3.5 w-3.5 text-[var(--primary-soft-fg)]" />
-                  {dom}
-                </span>
-                <Badge tone="success">{t("مجاز", "Allowed")}</Badge>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
+        <div className="flex flex-wrap gap-2.5">
+          <Link href={`/w/${workspaceSlug}/sites`}>
+            <Button variant="primary">{t("مدیریت سایت‌ها", "Manage Sites")}</Button>
+          </Link>
+          <Link href="/settings/profile">
+            <Button variant="secondary">{t("پروفایل و امنیت حساب", "Profile & Security")}</Button>
+          </Link>
+          <Link href={`/w/${workspaceSlug}/billing`}>
+            <Button variant="secondary">{t("وضعیت اشتراک", "Billing Status")}</Button>
+          </Link>
+        </div>
+      </Card>
     </div>
   );
 }

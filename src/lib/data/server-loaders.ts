@@ -1,13 +1,23 @@
 import "server-only";
 import { cookies } from "next/headers";
+import type { TenantRole } from "@/config/permissions";
+import { logEvent } from "@/lib/logging/logger";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { Locale } from "@/types/domain";
 import type { WidgetConfigDto } from "@/lib/validation/schemas";
 
 export interface ServerUserProfile {
+  readonly userId: string | null;
   readonly fullName: string;
   readonly email: string;
   readonly authenticated: boolean;
+}
+
+export interface WorkspaceSiteContext {
+  readonly user: ServerUserProfile;
+  readonly workspaceId: string | null;
+  readonly workspaceRole: TenantRole | null;
+  readonly siteRole: TenantRole | null;
 }
 
 export interface LandingIsrData {
@@ -23,30 +33,30 @@ export interface InstallIsrData {
 }
 
 export interface WorkspaceOverviewServerData {
+  readonly workspaceId: string | null;
   readonly workspaceSlug: string;
-  readonly defaultSiteId: string;
+  readonly defaultSiteId: string | null;
   readonly user: ServerUserProfile;
   readonly openConversationsCount: number;
-  readonly avgFirstResponseSeconds: number;
-  readonly csatPercent: number;
+  readonly avgFirstResponseSeconds: number | null;
+  readonly csatPercent: number | null;
   readonly activeDepartmentsCount: number;
   readonly activeConversationsCount: number;
   readonly widgetVersion: number;
+  readonly hasRealData: boolean;
 }
 
 export interface WorkspaceSiteItem {
   readonly id: string;
-  readonly nameFa: string;
-  readonly nameEn: string;
-  readonly domain: string;
+  readonly name: string;
+  readonly domains: readonly { readonly hostname: string; readonly allowSubdomains: boolean }[];
   readonly key: string;
-  readonly active: boolean;
+  readonly status: "ACTIVE" | "PAUSED" | "ARCHIVED";
 }
 
 export interface WorkspaceListItem {
   readonly id: string;
-  readonly nameFa: string;
-  readonly nameEn: string;
+  readonly name: string;
   readonly slug: string;
   readonly role: string;
   readonly sitesCount: number;
@@ -54,48 +64,48 @@ export interface WorkspaceListItem {
 
 export interface NotificationServerItem {
   readonly id: string;
-  readonly titleFa: string;
-  readonly titleEn: string;
-  readonly bodyFa: string;
-  readonly bodyEn: string;
-  readonly timeFa: string;
-  readonly timeEn: string;
-  readonly read: boolean;
-  readonly type: "sla" | "system";
+  readonly eventType: string;
+  readonly title: string;
+  readonly body: string;
+  readonly linkPath: string | null;
+  readonly createdAt: string;
+  readonly readAt: string | null;
 }
 
 export interface BillingServerData {
-  readonly planCode: string;
+  readonly available: boolean;
+  readonly planCode: string | null;
+  readonly status: string | null;
   readonly sitesUsed: number;
-  readonly sitesLimit: number;
+  readonly sitesLimit: number | null;
   readonly agentsUsed: number;
-  readonly agentsLimit: number;
+  readonly agentsLimit: number | null;
   readonly monthlyChatsUsed: number;
-  readonly monthlyChatsLimit: number;
+  readonly monthlyChatsLimit: number | null;
 }
 
 export interface AnalyticsServerData {
-  readonly totalWeeklyChats: number;
-  readonly weeklyDeltaPct: number;
+  readonly available: boolean;
+  readonly scope: "SITE" | "SELF" | null;
+  readonly totalConversations: number;
+  readonly openConversations: number;
+  readonly pendingConversations: number;
+  readonly resolvedConversations: number;
   readonly avgFirstResponseSeconds: number;
-  readonly slaCompliancePct: number;
-  readonly csatScore: number;
-  readonly csatVotes: number;
-  readonly dailyCounts: readonly number[];
-  readonly departmentSla: readonly {
-    readonly emoji: string;
-    readonly nameFa: string;
-    readonly nameEn: string;
-    readonly chats: number;
-    readonly slaPct: number;
-    readonly tone: "success" | "primary" | "warning";
-  }[];
+  readonly avgCsat: number | null;
+  readonly csatCount: number;
 }
 
 export interface DiagnosticsServerData {
-  readonly siteKey: string;
+  readonly workspaceId: string | null;
+  readonly siteId: string;
+  readonly siteKey: string | null;
+  readonly siteStatus: string | null;
   readonly hostUrl: string;
-  readonly allowedDomains: readonly string[];
+  readonly allowedDomains: readonly {
+    readonly hostname: string;
+    readonly allowSubdomains: boolean;
+  }[];
 }
 
 export interface PublicWidgetDepartment {
@@ -117,9 +127,10 @@ export interface WidgetServerData {
 const DEFAULT_HOST =
   (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "") || "https://your-pingdesk-domain.com";
 
-const FALLBACK_USER: ServerUserProfile = {
-  fullName: "Ali Fotoohi",
-  email: "admin@pingdesk.app",
+const UNAUTHENTICATED_USER: ServerUserProfile = {
+  userId: null,
+  fullName: "",
+  email: "",
   authenticated: false,
 };
 
@@ -140,7 +151,7 @@ export async function getLandingIsrData(): Promise<LandingIsrData> {
 export async function getInstallIsrData(): Promise<InstallIsrData> {
   return {
     defaultHostUrl: DEFAULT_HOST,
-    defaultSiteKey: "pk_live_demo_site_01",
+    defaultSiteKey: "pk_live_your_site_key",
     supportedFrameworksCount: 8,
   };
 }
@@ -158,18 +169,19 @@ export async function getRequestLocale(): Promise<Locale> {
 }
 
 /**
- * Loads authenticated Supabase user profile on SSR routes with graceful fallback.
+ * Loads authenticated Supabase user profile on SSR routes.
+ * Never returns fabricated demo user identities.
  */
 export async function getServerUserProfile(): Promise<ServerUserProfile> {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
-    return FALLBACK_USER;
+    return UNAUTHENTICATED_USER;
   }
   try {
     const supabase = await createSupabaseServerClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return FALLBACK_USER;
+    if (!user) return UNAUTHENTICATED_USER;
 
     const { data: profile } = await supabase
       .from("profiles")
@@ -178,181 +190,265 @@ export async function getServerUserProfile(): Promise<ServerUserProfile> {
       .maybeSingle();
 
     return {
+      userId: user.id,
       fullName:
         (typeof profile?.full_name === "string" && profile.full_name.trim()) ||
         (typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name) ||
         user.email?.split("@")[0] ||
-        FALLBACK_USER.fullName,
-      email: user.email ?? FALLBACK_USER.email,
+        "",
+      email: user.email ?? "",
       authenticated: true,
     };
-  } catch {
-    return FALLBACK_USER;
+  } catch (err) {
+    logEvent("warn", "loader.user_profile_failed", { err });
+    return UNAUTHENTICATED_USER;
+  }
+}
+
+/**
+ * Resolves authenticated user's workspaceId, workspaceRole, and optional siteRole under RLS.
+ */
+export async function resolveWorkspaceSiteContext(
+  workspaceSlug: string,
+  siteId?: string,
+): Promise<WorkspaceSiteContext> {
+  const user = await getServerUserProfile();
+  if (!user.authenticated || !user.userId) {
+    return { user, workspaceId: null, workspaceRole: null, siteRole: null };
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: ws } = await supabase
+      .from("workspaces")
+      .select("id")
+      .eq("slug", workspaceSlug)
+      .maybeSingle();
+
+    if (!ws?.id) {
+      return { user, workspaceId: null, workspaceRole: null, siteRole: null };
+    }
+
+    const workspaceId = String(ws.id);
+    const { data: wsMember } = await supabase
+      .from("workspace_members")
+      .select("role")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", user.userId)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+
+    let siteRole: TenantRole | null = null;
+    if (siteId) {
+      const { data: sm } = await supabase
+        .from("site_members")
+        .select("role")
+        .eq("workspace_id", workspaceId)
+        .eq("site_id", siteId)
+        .eq("user_id", user.userId)
+        .eq("status", "ACTIVE")
+        .maybeSingle();
+      siteRole = (sm?.role as TenantRole | undefined) ?? null;
+    }
+
+    return {
+      user,
+      workspaceId,
+      workspaceRole: (wsMember?.role as TenantRole | undefined) ?? null,
+      siteRole,
+    };
+  } catch (err) {
+    logEvent("warn", "loader.workspace_context_failed", { workspaceSlug, err });
+    return { user, workspaceId: null, workspaceRole: null, siteRole: null };
   }
 }
 
 export async function getWorkspaceOverviewData(
   workspaceSlug: string,
 ): Promise<WorkspaceOverviewServerData> {
-  const user = await getServerUserProfile();
-  let defaultSiteId = "default-site";
-  let openConversationsCount = 12;
-  let activeDepartmentsCount = 4;
-
-  if (user.authenticated) {
-    try {
-      const supabase = await createSupabaseServerClient();
-      const { data: ws } = await supabase
-        .from("workspaces")
-        .select("id")
-        .eq("slug", workspaceSlug)
-        .maybeSingle();
-
-      if (ws?.id) {
-        const { data: firstSite } = await supabase
-          .from("sites")
-          .select("id")
-          .eq("workspace_id", ws.id)
-          .limit(1)
-          .maybeSingle();
-
-        if (firstSite?.id) {
-          defaultSiteId = String(firstSite.id);
-          const [{ count: openCount }, { count: deptCount }] = await Promise.all([
-            supabase
-              .from("conversations")
-              .select("id", { count: "exact", head: true })
-              .eq("site_id", firstSite.id)
-              .eq("status", "OPEN"),
-            supabase
-              .from("departments")
-              .select("id", { count: "exact", head: true })
-              .eq("site_id", firstSite.id)
-              .eq("is_enabled", true),
-          ]);
-          if (typeof openCount === "number") openConversationsCount = openCount;
-          if (typeof deptCount === "number") activeDepartmentsCount = deptCount;
-        }
-      }
-    } catch {
-      // Retain clean fallback metrics
-    }
-  }
-
-  return {
+  const ctx = await resolveWorkspaceSiteContext(workspaceSlug);
+  const empty: WorkspaceOverviewServerData = {
+    workspaceId: ctx.workspaceId,
     workspaceSlug,
-    defaultSiteId,
-    user,
-    openConversationsCount,
-    avgFirstResponseSeconds: 38,
-    csatPercent: 96,
-    activeDepartmentsCount,
-    activeConversationsCount: Math.min(openConversationsCount, 3),
-    widgetVersion: 1,
+    defaultSiteId: null,
+    user: ctx.user,
+    openConversationsCount: 0,
+    avgFirstResponseSeconds: null,
+    csatPercent: null,
+    activeDepartmentsCount: 0,
+    activeConversationsCount: 0,
+    widgetVersion: 0,
+    hasRealData: false,
   };
-}
 
-export async function getWorkspaceSitesData(
-  workspaceSlug: string,
-): Promise<{ readonly user: ServerUserProfile; readonly sites: readonly WorkspaceSiteItem[] }> {
-  const user = await getServerUserProfile();
-  const fallback: readonly WorkspaceSiteItem[] = [
-    {
-      id: "default-site",
-      nameFa: "وب‌سایت اصلی فروشگاه",
-      nameEn: "Main Storefront Website",
-      domain: "shopdemo.ir",
-      key: "pk_live_demo_site_01",
-      active: true,
-    },
-    {
-      id: "docs-site",
-      nameFa: "پرتال مستندات فنی",
-      nameEn: "Developer Docs Portal",
-      domain: "docs.shopdemo.ir",
-      key: "pk_live_docs_site_02",
-      active: true,
-    },
-  ];
-
-  if (user.authenticated) {
-    try {
-      const supabase = await createSupabaseServerClient();
-      const { data: ws } = await supabase
-        .from("workspaces")
-        .select("id")
-        .eq("slug", workspaceSlug)
-        .maybeSingle();
-      if (ws?.id) {
-        const { data: rows } = await supabase
-          .from("sites")
-          .select("id, name, site_key, is_active")
-          .eq("workspace_id", ws.id)
-          .order("created_at", { ascending: true });
-        if (rows && rows.length > 0) {
-          return {
-            user,
-            sites: rows.map((r) => ({
-              id: String(r.id),
-              nameFa: String(r.name),
-              nameEn: String(r.name),
-              domain: "configured-domain",
-              key: String(r.site_key),
-              active: Boolean(r.is_active),
-            })),
-          };
-        }
-      }
-    } catch {
-      // Fallback
-    }
+  if (!ctx.user.authenticated || !ctx.workspaceId) {
+    return empty;
   }
 
-  return { user, sites: fallback };
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: firstSite } = await supabase
+      .from("sites")
+      .select("id")
+      .eq("workspace_id", ctx.workspaceId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (!firstSite?.id) {
+      return { ...empty, hasRealData: true };
+    }
+
+    const defaultSiteId = String(firstSite.id);
+    const [analyticsRes, deptRes, cfgRes] = await Promise.all([
+      supabase.rpc("get_site_analytics_summary", {
+        p_workspace_id: ctx.workspaceId,
+        p_site_id: defaultSiteId,
+      }),
+      supabase
+        .from("departments")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ctx.workspaceId)
+        .eq("site_id", defaultSiteId)
+        .eq("is_enabled", true),
+      supabase
+        .from("widget_configs")
+        .select("published_version")
+        .eq("workspace_id", ctx.workspaceId)
+        .eq("site_id", defaultSiteId)
+        .maybeSingle(),
+    ]);
+
+    const agg = (Array.isArray(analyticsRes.data) ? analyticsRes.data[0] : null) as {
+      open_conversations?: number | string;
+      pending_conversations?: number | string;
+      avg_first_response_seconds?: number | string;
+      avg_csat?: number | string | null;
+    } | null;
+
+    const openCount = Number(agg?.open_conversations ?? 0);
+    const pendingCount = Number(agg?.pending_conversations ?? 0);
+    const avgCsatRaw =
+      agg?.avg_csat !== null && agg?.avg_csat !== undefined ? Number(agg.avg_csat) : null;
+
+    return {
+      workspaceId: ctx.workspaceId,
+      workspaceSlug,
+      defaultSiteId,
+      user: ctx.user,
+      openConversationsCount: openCount,
+      avgFirstResponseSeconds: agg ? Number(agg.avg_first_response_seconds ?? 0) : null,
+      csatPercent: avgCsatRaw !== null ? Math.round((avgCsatRaw / 5) * 100) : null,
+      activeDepartmentsCount: typeof deptRes.count === "number" ? deptRes.count : 0,
+      activeConversationsCount: openCount + pendingCount,
+      widgetVersion: Number(cfgRes.data?.published_version ?? 0),
+      hasRealData: true,
+    };
+  } catch (err) {
+    logEvent("warn", "loader.workspace_overview_failed", { workspaceSlug, err });
+    return empty;
+  }
 }
 
-export async function getWorkspacesListData(workspaceSlug: string): Promise<{
+export async function getWorkspaceSitesData(workspaceSlug: string): Promise<{
+  readonly user: ServerUserProfile;
+  readonly workspaceId: string | null;
+  readonly workspaceRole: TenantRole | null;
+  readonly sites: readonly WorkspaceSiteItem[];
+}> {
+  const ctx = await resolveWorkspaceSiteContext(workspaceSlug);
+  if (!ctx.user.authenticated || !ctx.workspaceId) {
+    return {
+      user: ctx.user,
+      workspaceId: ctx.workspaceId,
+      workspaceRole: ctx.workspaceRole,
+      sites: [],
+    };
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: rows } = await supabase
+      .from("sites")
+      .select("id, name, site_key, status, site_domains ( hostname, allow_subdomains )")
+      .eq("workspace_id", ctx.workspaceId)
+      .order("created_at", { ascending: true });
+
+    const sites: WorkspaceSiteItem[] = (rows ?? []).map((r) => {
+      const domains = Array.isArray(r.site_domains)
+        ? (r.site_domains as Array<{ hostname?: string; allow_subdomains?: boolean }>)
+            .filter((d) => typeof d.hostname === "string")
+            .map((d) => ({
+              hostname: String(d.hostname),
+              allowSubdomains: Boolean(d.allow_subdomains),
+            }))
+        : [];
+      return {
+        id: String(r.id),
+        name: String(r.name),
+        domains,
+        key: String(r.site_key),
+        status: (r.status as "ACTIVE" | "PAUSED" | "ARCHIVED") ?? "ACTIVE",
+      };
+    });
+
+    return {
+      user: ctx.user,
+      workspaceId: ctx.workspaceId,
+      workspaceRole: ctx.workspaceRole,
+      sites,
+    };
+  } catch (err) {
+    logEvent("warn", "loader.workspace_sites_failed", { workspaceSlug, err });
+    return {
+      user: ctx.user,
+      workspaceId: ctx.workspaceId,
+      workspaceRole: ctx.workspaceRole,
+      sites: [],
+    };
+  }
+}
+
+export async function getWorkspacesListData(): Promise<{
   readonly user: ServerUserProfile;
   readonly workspaces: readonly WorkspaceListItem[];
 }> {
   const user = await getServerUserProfile();
-  const fallback: readonly WorkspaceListItem[] = [
-    {
-      id: "ws-1",
-      nameFa: "فضای کاری اصلی",
-      nameEn: "Primary Workspace",
-      slug: workspaceSlug,
-      role: "OWNER",
-      sitesCount: 2,
-    },
-  ];
-
-  if (user.authenticated) {
-    try {
-      const supabase = await createSupabaseServerClient();
-      const { data: rows } = await supabase
-        .from("workspaces")
-        .select("id, name, slug")
-        .order("created_at", { ascending: true });
-      if (rows && rows.length > 0) {
-        return {
-          user,
-          workspaces: rows.map((r) => ({
-            id: String(r.id),
-            nameFa: String(r.name),
-            nameEn: String(r.name),
-            slug: String(r.slug),
-            role: "OWNER",
-            sitesCount: 1,
-          })),
-        };
-      }
-    } catch {
-      // Fallback
-    }
+  if (!user.authenticated || !user.userId) {
+    return { user, workspaces: [] };
   }
 
-  return { user, workspaces: fallback };
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: rows } = await supabase
+      .from("workspace_members")
+      .select("role, workspaces ( id, name, slug, sites ( id ) )")
+      .eq("user_id", user.userId)
+      .eq("status", "ACTIVE");
+
+    const workspaces: WorkspaceListItem[] = [];
+    for (const r of rows ?? []) {
+      const ws = r.workspaces as {
+        id?: string;
+        name?: string;
+        slug?: string;
+        sites?: Array<{ id: string }>;
+      } | null;
+      if (!ws?.id || !ws.slug) continue;
+      workspaces.push({
+        id: String(ws.id),
+        name: String(ws.name ?? ws.slug),
+        slug: String(ws.slug),
+        role: String(r.role),
+        sitesCount: Array.isArray(ws.sites) ? ws.sites.length : 0,
+      });
+    }
+
+    return { user, workspaces };
+  } catch (err) {
+    logEvent("warn", "loader.workspaces_list_failed", { err });
+    return { user, workspaces: [] };
+  }
 }
 
 export async function getWorkspaceNotificationsData(): Promise<{
@@ -360,230 +456,296 @@ export async function getWorkspaceNotificationsData(): Promise<{
   readonly items: readonly NotificationServerItem[];
 }> {
   const user = await getServerUserProfile();
-  return {
-    user,
-    items: [
-      {
-        id: "n1",
-        titleFa: "گفتگوی فوری تخصیص‌نیافته",
-        titleEn: "Urgent unassigned conversation",
-        bodyFa: "مهدی کریمی در دپارتمان آموزش پیامی ارسال کرد (۴ دقیقه تا SLA).",
-        bodyEn: "Mahdi Karimi sent a message in Courses & Training (4 min to SLA breach).",
-        timeFa: "۵ دقیقه پیش",
-        timeEn: "5m ago",
-        read: false,
-        type: "sla",
-      },
-      {
-        id: "n2",
-        titleFa: "نسخه جدید ویجت منتشر شد",
-        titleEn: "New widget version published",
-        bodyFa: "تنظیمات رنگ و ماژول‌های سایت اصلی به نسخه v2 ارتقا یافت.",
-        bodyEn: "Brand colors and modular settings for the main site were published as v2.",
-        timeFa: "۲ ساعت پیش",
-        timeEn: "2h ago",
-        read: true,
-        type: "system",
-      },
-    ],
-  };
+  if (!user.authenticated || !user.userId) {
+    return { user, items: [] };
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data } = await supabase
+      .from("notifications")
+      .select("id, event_type, title, body, link_path, read_at, created_at")
+      .eq("user_id", user.userId)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    const items: NotificationServerItem[] = (data ?? []).map((n) => ({
+      id: String(n.id),
+      eventType: String(n.event_type),
+      title: String(n.title),
+      body: String(n.body),
+      linkPath: (n.link_path as string | null) ?? null,
+      createdAt: String(n.created_at),
+      readAt: (n.read_at as string | null) ?? null,
+    }));
+
+    return { user, items };
+  } catch (err) {
+    logEvent("warn", "loader.notifications_failed", { err });
+    return { user, items: [] };
+  }
 }
 
-export async function getWorkspaceBillingData(): Promise<{
+export async function getWorkspaceBillingData(workspaceSlug: string): Promise<{
   readonly user: ServerUserProfile;
   readonly billing: BillingServerData;
 }> {
-  const user = await getServerUserProfile();
-  return {
-    user,
-    billing: {
-      planCode: "FREE",
-      sitesUsed: 2,
-      sitesLimit: 2,
-      agentsUsed: 3,
-      agentsLimit: 3,
-      monthlyChatsUsed: 148,
-      monthlyChatsLimit: 500,
-    },
+  const ctx = await resolveWorkspaceSiteContext(workspaceSlug);
+  const unavailable: BillingServerData = {
+    available: false,
+    planCode: null,
+    status: null,
+    sitesUsed: 0,
+    sitesLimit: null,
+    agentsUsed: 0,
+    agentsLimit: null,
+    monthlyChatsUsed: 0,
+    monthlyChatsLimit: null,
   };
+
+  if (!ctx.user.authenticated || !ctx.workspaceId) {
+    return { user: ctx.user, billing: unavailable };
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const [subRes, sitesRes, membersRes, convsRes] = await Promise.all([
+      supabase
+        .from("workspace_subscriptions")
+        .select(
+          "plan_id, status, subscription_plans ( max_sites, max_agents, max_monthly_conversations )",
+        )
+        .eq("workspace_id", ctx.workspaceId)
+        .maybeSingle(),
+      supabase
+        .from("sites")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ctx.workspaceId),
+      supabase
+        .from("workspace_members")
+        .select("user_id", { count: "exact", head: true })
+        .eq("workspace_id", ctx.workspaceId)
+        .eq("status", "ACTIVE"),
+      supabase
+        .from("conversations")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ctx.workspaceId),
+    ]);
+
+    if (!subRes.data) {
+      return { user: ctx.user, billing: unavailable };
+    }
+
+    const plan = subRes.data.subscription_plans as {
+      max_sites?: number;
+      max_agents?: number;
+      max_monthly_conversations?: number;
+    } | null;
+
+    return {
+      user: ctx.user,
+      billing: {
+        available: true,
+        planCode: String(subRes.data.plan_id),
+        status: String(subRes.data.status),
+        sitesUsed: typeof sitesRes.count === "number" ? sitesRes.count : 0,
+        sitesLimit: typeof plan?.max_sites === "number" ? plan.max_sites : null,
+        agentsUsed: typeof membersRes.count === "number" ? membersRes.count : 0,
+        agentsLimit: typeof plan?.max_agents === "number" ? plan.max_agents : null,
+        monthlyChatsUsed: typeof convsRes.count === "number" ? convsRes.count : 0,
+        monthlyChatsLimit:
+          typeof plan?.max_monthly_conversations === "number"
+            ? plan.max_monthly_conversations
+            : null,
+      },
+    };
+  } catch (err) {
+    logEvent("warn", "loader.billing_failed", { workspaceSlug, err });
+    return { user: ctx.user, billing: unavailable };
+  }
 }
 
-export async function getSiteAnalyticsData(): Promise<{
+export async function getSiteAnalyticsData(
+  workspaceSlug: string,
+  siteId: string,
+): Promise<{
   readonly user: ServerUserProfile;
   readonly analytics: AnalyticsServerData;
 }> {
-  const user = await getServerUserProfile();
-  return {
-    user,
-    analytics: {
-      totalWeeklyChats: 427,
-      weeklyDeltaPct: 18,
-      avgFirstResponseSeconds: 38,
-      slaCompliancePct: 96.4,
-      csatScore: 4.8,
-      csatVotes: 112,
-      dailyCounts: [42, 58, 51, 74, 69, 85, 48],
-      departmentSla: [
-        {
-          emoji: "💼",
-          nameFa: "فروش و مشاوره خرید",
-          nameEn: "Sales & Pre-Purchase",
-          chats: 162,
-          slaPct: 98,
-          tone: "success",
-        },
-        {
-          emoji: "🛠️",
-          nameFa: "پشتیبانی فنی و باگ",
-          nameEn: "Technical Support & Bugs",
-          chats: 134,
-          slaPct: 93,
-          tone: "primary",
-        },
-        {
-          emoji: "💳",
-          nameFa: "امور مالی و فاکتور",
-          nameEn: "Billing & Invoices",
-          chats: 89,
-          slaPct: 96,
-          tone: "success",
-        },
-        {
-          emoji: "🎓",
-          nameFa: "مشاوره دوره‌ها و آموزش",
-          nameEn: "Courses & Training",
-          chats: 42,
-          slaPct: 88,
-          tone: "warning",
-        },
-      ],
-    },
+  const ctx = await resolveWorkspaceSiteContext(workspaceSlug, siteId);
+  const empty: AnalyticsServerData = {
+    available: false,
+    scope: null,
+    totalConversations: 0,
+    openConversations: 0,
+    pendingConversations: 0,
+    resolvedConversations: 0,
+    avgFirstResponseSeconds: 0,
+    avgCsat: null,
+    csatCount: 0,
   };
+
+  if (!ctx.user.authenticated || !ctx.workspaceId) {
+    return { user: ctx.user, analytics: empty };
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: rows, error } = await supabase.rpc("get_site_analytics_summary", {
+      p_workspace_id: ctx.workspaceId,
+      p_site_id: siteId,
+    });
+
+    if (error || !Array.isArray(rows) || rows.length === 0) {
+      return { user: ctx.user, analytics: empty };
+    }
+
+    const row = rows[0] as {
+      total_conversations?: number | string;
+      open_conversations?: number | string;
+      pending_conversations?: number | string;
+      resolved_conversations?: number | string;
+      avg_first_response_seconds?: number | string;
+      avg_csat?: number | string | null;
+      csat_count?: number | string;
+      scope?: "SITE" | "SELF";
+    };
+
+    return {
+      user: ctx.user,
+      analytics: {
+        available: true,
+        scope: row.scope ?? null,
+        totalConversations: Number(row.total_conversations ?? 0),
+        openConversations: Number(row.open_conversations ?? 0),
+        pendingConversations: Number(row.pending_conversations ?? 0),
+        resolvedConversations: Number(row.resolved_conversations ?? 0),
+        avgFirstResponseSeconds: Number(row.avg_first_response_seconds ?? 0),
+        avgCsat: row.avg_csat !== null && row.avg_csat !== undefined ? Number(row.avg_csat) : null,
+        csatCount: Number(row.csat_count ?? 0),
+      },
+    };
+  } catch (err) {
+    logEvent("warn", "loader.site_analytics_failed", { workspaceSlug, siteId, err });
+    return { user: ctx.user, analytics: empty };
+  }
 }
 
-export async function getSiteDiagnosticsData(siteId: string): Promise<{
+export async function getSiteDiagnosticsData(
+  workspaceSlug: string,
+  siteId: string,
+): Promise<{
   readonly user: ServerUserProfile;
   readonly diagnostics: DiagnosticsServerData;
 }> {
-  const user = await getServerUserProfile();
-  let siteKey = "pk_live_demo_site_01";
-  let allowedDomains: readonly string[] = ["shopdemo.ir", "app.shopdemo.ir"];
+  const ctx = await resolveWorkspaceSiteContext(workspaceSlug, siteId);
+  let siteKey: string | null = null;
+  let siteStatus: string | null = null;
+  let allowedDomains: { hostname: string; allowSubdomains: boolean }[] = [];
 
-  if (user.authenticated) {
+  if (ctx.user.authenticated && ctx.workspaceId) {
     try {
       const supabase = await createSupabaseServerClient();
       const { data: site } = await supabase
         .from("sites")
-        .select("site_key")
+        .select("site_key, status")
         .eq("id", siteId)
+        .eq("workspace_id", ctx.workspaceId)
         .maybeSingle();
-      if (site?.site_key) {
+
+      if (site) {
         siteKey = String(site.site_key);
+        siteStatus = String(site.status);
       }
+
       const { data: doms } = await supabase
         .from("site_domains")
-        .select("domain")
-        .eq("site_id", siteId);
-      if (doms && doms.length > 0) {
-        allowedDomains = doms.map((d) => String(d.domain));
+        .select("hostname, allow_subdomains")
+        .eq("workspace_id", ctx.workspaceId)
+        .eq("site_id", siteId)
+        .order("hostname", { ascending: true });
+
+      if (doms) {
+        allowedDomains = doms.map((d) => ({
+          hostname: String(d.hostname),
+          allowSubdomains: Boolean(d.allow_subdomains),
+        }));
       }
-    } catch {
-      // Fallback
+    } catch (err) {
+      logEvent("warn", "loader.site_diagnostics_failed", { workspaceSlug, siteId, err });
     }
   }
 
   return {
-    user,
+    user: ctx.user,
     diagnostics: {
+      workspaceId: ctx.workspaceId,
+      siteId,
       siteKey,
+      siteStatus,
       hostUrl: DEFAULT_HOST,
       allowedDomains,
     },
   };
 }
 
+/**
+ * Loads public published widget config & active departments via anon-safe RPC
+ * `get_public_widget_bootstrap` (no site_domains exposed, no fake fallback departments).
+ */
 export async function getWidgetSsrData(siteKey: string): Promise<WidgetServerData> {
-  const fallbackDepartments: readonly PublicWidgetDepartment[] = [
-    {
-      id: "00000000-0000-4000-8000-000000000001",
-      slug: "sales",
-      nameFa: "فروش و مشاوره خرید",
-      nameEn: "Sales & Pre-Purchase",
-      descFa: "راهنمایی برای انتخاب پلن، تخفیف‌ها و ثبت سفارش",
-      descEn: "Help with plans, pricing inquiries, and orders",
-      emoji: "💼",
-      color: "#6366F1",
-    },
-    {
-      id: "00000000-0000-4000-8000-000000000002",
-      slug: "technical",
-      nameFa: "پشتیبانی فنی و باگ",
-      nameEn: "Technical Support & Bugs",
-      descFa: "رفع خطاهای سایت، نصب اسکریپت و مشکلات فنی",
-      descEn: "Site troubleshooting, script installation, and bug fixes",
-      emoji: "🛠️",
-      color: "#22D3EE",
-    },
-    {
-      id: "00000000-0000-4000-8000-000000000003",
-      slug: "billing",
-      nameFa: "امور مالی و فاکتور",
-      nameEn: "Billing & Invoices",
-      descFa: "پیگیری پرداخت‌ها، استرداد وجه و صدور فاکتور",
-      descEn: "Payments, refunds, and invoice requests",
-      emoji: "💳",
-      color: "#10B981",
-    },
-  ];
-
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
-    return { config: null, departments: fallbackDepartments };
+    return { config: null, departments: [] };
   }
 
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: site } = await supabase
-      .from("sites")
-      .select("id")
-      .eq("site_key", siteKey)
-      .eq("is_active", true)
-      .maybeSingle();
+    const { data: rpcRows, error } = await supabase.rpc("get_public_widget_bootstrap", {
+      p_site_key: siteKey,
+    });
 
-    if (!site?.id) {
-      return { config: null, departments: fallbackDepartments };
+    if (error) {
+      logEvent("warn", "widget.ssr_bootstrap_failed", {
+        siteKeyPrefix: siteKey.slice(0, 12),
+        errorCode: error.code ?? "UNKNOWN",
+      });
+      return { config: null, departments: [] };
     }
 
-    const [{ data: cfg }, { data: depts }] = await Promise.all([
-      supabase
-        .from("widget_configs")
-        .select("published_config")
-        .eq("site_id", site.id)
-        .maybeSingle(),
-      supabase
-        .from("departments")
-        .select("id, slug, name, description, emoji, color")
-        .eq("site_id", site.id)
-        .eq("is_enabled", true)
-        .order("sort_order", { ascending: true }),
-    ]);
+    const row = (Array.isArray(rpcRows) ? rpcRows[0] : null) as {
+      published_config?: WidgetConfigDto | null;
+      departments?: Array<{
+        id: string;
+        name: string;
+        description?: string;
+        emoji?: string;
+        color?: string;
+      }>;
+    } | null;
 
+    if (!row) {
+      return { config: null, departments: [] };
+    }
+
+    const depts = Array.isArray(row.departments) ? row.departments : [];
     return {
-      config: (cfg?.published_config as WidgetConfigDto | null) ?? null,
-      departments:
-        depts && depts.length > 0
-          ? depts.map((d) => ({
-              id: String(d.id),
-              slug: String(d.slug),
-              nameFa: String(d.name),
-              nameEn: String(d.name),
-              descFa: String(d.description ?? ""),
-              descEn: String(d.description ?? ""),
-              emoji: String(d.emoji ?? "💬"),
-              color: String(d.color ?? "#6366F1"),
-            }))
-          : fallbackDepartments,
+      config: row.published_config ?? null,
+      departments: depts.map((d) => ({
+        id: String(d.id),
+        slug: String(d.id),
+        nameFa: String(d.name),
+        nameEn: String(d.name),
+        descFa: String(d.description ?? ""),
+        descEn: String(d.description ?? ""),
+        emoji: String(d.emoji ?? "💬"),
+        color: String(d.color ?? "#6366F1"),
+      })),
     };
-  } catch {
-    return { config: null, departments: fallbackDepartments };
+  } catch (err) {
+    logEvent("warn", "widget.ssr_bootstrap_exception", {
+      siteKeyPrefix: siteKey.slice(0, 12),
+      err,
+    });
+    return { config: null, departments: [] };
   }
 }

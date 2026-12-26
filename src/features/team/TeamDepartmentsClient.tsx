@@ -1,221 +1,354 @@
 "use client";
 
-import React, { useState } from "react";
-import { Check, Plus, Shield, Sparkles, UserPlus, Users } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Avatar, Badge, Breadcrumb, Card } from "@/components/ui/DataDisplay";
 import { Input, SegmentedControl, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Overlays";
-import type { TenantRole } from "@/config/permissions";
+import {
+  canManageTargetRole,
+  hasSitePermission,
+  hasWorkspacePermission,
+  type TenantRole,
+} from "@/config/permissions";
 
-interface DepartmentCard {
-  readonly id: string;
-  readonly nameFa: string;
-  readonly nameEn: string;
-  readonly descFa: string;
-  readonly descEn: string;
-  readonly emoji: string;
-  readonly color: string;
-  readonly isDefault: boolean;
-  readonly isEnabled: boolean;
-  readonly specialistId: string;
+interface ApiEnvelope<T> {
+  readonly success?: boolean;
+  readonly data?: T;
+  readonly error?: { readonly message?: string };
 }
 
-interface TeamMember {
+interface DepartmentItem {
   readonly id: string;
-  readonly nameFa: string;
-  readonly nameEn: string;
+  readonly name: string;
+  readonly description: string;
+  readonly emoji: string;
+  readonly color: string;
+  readonly is_default: boolean;
+  readonly is_custom: boolean;
+  readonly is_enabled: boolean;
+  readonly department_members?: readonly { readonly user_id: string }[];
+}
+
+interface TeamMemberItem {
+  readonly id: string;
+  readonly name: string;
   readonly email: string;
   readonly role: TenantRole;
   readonly online: boolean;
 }
 
+interface PendingInvitationItem {
+  readonly id: string;
+  readonly email: string;
+  readonly role: string;
+  readonly expires_at: string;
+}
+
 const EMOJI_CHOICES = ["💼", "🛠️", "💳", "🎓", "💬", "🚀", "📦", "🔒", "📱", "🎨"] as const;
 
-const INITIAL_MEMBERS: readonly TeamMember[] = [
-  {
-    id: "m-1",
-    nameFa: "علی فتوحی",
-    nameEn: "Ali Fotoohi",
-    email: "ali@pingdesk.app",
-    role: "OWNER",
-    online: true,
-  },
-  {
-    id: "m-2",
-    nameFa: "نگار رضایی",
-    nameEn: "Negar Rezaei",
-    email: "negar@pingdesk.app",
-    role: "SUPERVISOR",
-    online: true,
-  },
-  {
-    id: "m-3",
-    nameFa: "سهیل کریمی",
-    nameEn: "Soheil Karimi",
-    email: "soheil@pingdesk.app",
-    role: "AGENT",
-    online: false,
-  },
-];
-
-const INITIAL_DEPARTMENTS: readonly DepartmentCard[] = [
-  {
-    id: "d-1",
-    nameFa: "فروش و مشاوره خرید",
-    nameEn: "Sales & Pre-Purchase",
-    descFa: "راهنمایی برای انتخاب پلن، تخفیف‌ها و ثبت سفارش",
-    descEn: "Help with plan selection, discounts, and order placement",
-    emoji: "💼",
-    color: "#6366F1",
-    isDefault: true,
-    isEnabled: true,
-    specialistId: "m-1",
-  },
-  {
-    id: "d-2",
-    nameFa: "پشتیبانی فنی و باگ",
-    nameEn: "Technical Support & Bugs",
-    descFa: "رفع خطاهای سایت، نصب اسکریپت و مشکلات فنی",
-    descEn: "Troubleshooting site issues, embed script setup, and bug reports",
-    emoji: "🛠️",
-    color: "#22D3EE",
-    isDefault: true,
-    isEnabled: true,
-    specialistId: "m-2",
-  },
-  {
-    id: "d-3",
-    nameFa: "امور مالی و فاکتور",
-    nameEn: "Billing & Invoices",
-    descFa: "پیگیری پرداخت‌ها، استرداد وجه و صدور فاکتور",
-    descEn: "Payments, refunds, billing cycles, and tax invoices",
-    emoji: "💳",
-    color: "#10B981",
-    isDefault: true,
-    isEnabled: true,
-    specialistId: "m-1",
-  },
-  {
-    id: "d-4",
-    nameFa: "مشاوره دوره‌ها و آموزش",
-    nameEn: "Courses & Training",
-    descFa: "سوالات مربوط به سرفصل‌ها، دسترسی دوره و مدرک",
-    descEn: "Questions about curriculum, course access, and certificates",
-    emoji: "🎓",
-    color: "#F59E0B",
-    isDefault: true,
-    isEnabled: false,
-    specialistId: "m-3",
-  },
-  {
-    id: "d-5",
-    nameFa: "پشتیبانی عمومی",
-    nameEn: "General Support",
-    descFa: "سایر سوالات، پیشنهادات و همکاری تجاری",
-    descEn: "General inquiries, feedback, and partnership requests",
-    emoji: "💬",
-    color: "#A855F7",
-    isDefault: true,
-    isEnabled: true,
-    specialistId: "m-2",
-  },
-];
-
 export function TeamDepartmentsClient({
+  workspaceId,
   workspaceSlug,
   siteId,
 }: {
+  readonly workspaceId: string | null;
   readonly workspaceSlug: string;
   readonly siteId: string;
 }) {
   const { locale, t, pushToast } = useApp();
   const isFa = locale === "fa";
 
-  const [tab, setTab] = useState<"departments" | "members" | "macros">("departments");
-  const [departments, setDepartments] = useState<readonly DepartmentCard[]>(INITIAL_DEPARTMENTS);
-  const [members, setMembers] = useState<readonly TeamMember[]>(INITIAL_MEMBERS);
+  const [tab, setTab] = useState<"departments" | "members">("departments");
+  const [departments, setDepartments] = useState<readonly DepartmentItem[]>([]);
+  const [members, setMembers] = useState<readonly TeamMemberItem[]>([]);
+  const [pendingInvitations, setPendingInvitations] = useState<readonly PendingInvitationItem[]>(
+    [],
+  );
+  const [currentRole, setCurrentRole] = useState<TenantRole | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [deptModalOpen, setDeptModalOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [newEmoji, setNewEmoji] = useState("🚀");
-  const [newSpecialist, setNewSpecialist] = useState("m-1");
+  const [newSpecialist, setNewSpecialist] = useState("");
+  const [submittingDept, setSubmittingDept] = useState(false);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Exclude<TenantRole, "OWNER">>("AGENT");
+  const [submittingInvite, setSubmittingInvite] = useState(false);
+  const [lastInviteLink, setLastInviteLink] = useState<string | null>(null);
 
-  const activeCount = departments.filter((d) => d.isEnabled).length;
+  const canManageDepts = currentRole ? hasSitePermission(currentRole, "department:manage") : false;
+  const canManageTeam = currentRole ? hasWorkspacePermission(currentRole, "team:manage") : false;
 
-  const toggleDept = (id: string) => {
-    setDepartments((prev) =>
-      prev.map((d) => (d.id === id ? { ...d, isEnabled: !d.isEnabled } : d)),
-    );
+  const loadAll = useCallback(async () => {
+    if (!workspaceId) {
+      setLoading(false);
+      setErrorMsg(t("فضای کاری معتبر یافت نشد.", "No authorized workspace found for this site."));
+      return;
+    }
+
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const sp = new URLSearchParams({ workspaceId, siteId });
+      const [deptRes, teamRes] = await Promise.all([
+        fetch(`/api/v1/departments?${sp.toString()}`, { cache: "no-store" }),
+        fetch(`/api/v1/team/members?${sp.toString()}`, { cache: "no-store" }),
+      ]);
+
+      const deptJson = (await deptRes.json().catch(() => ({}))) as ApiEnvelope<
+        readonly DepartmentItem[]
+      >;
+      const teamJson = (await teamRes.json().catch(() => ({}))) as ApiEnvelope<{
+        currentRole: TenantRole;
+        members: readonly TeamMemberItem[];
+        pendingInvitations: readonly PendingInvitationItem[];
+      }>;
+
+      if (!deptRes.ok || !deptJson.success || !Array.isArray(deptJson.data)) {
+        setErrorMsg(
+          deptJson.error?.message ??
+            t("بارگذاری دپارتمان‌ها ناموفق بود.", "Failed to load departments."),
+        );
+      } else {
+        setDepartments(deptJson.data);
+      }
+
+      if (teamRes.ok && teamJson.success && teamJson.data) {
+        setCurrentRole(teamJson.data.currentRole);
+        setMembers(teamJson.data.members);
+        setPendingInvitations(teamJson.data.pendingInvitations ?? []);
+        if (!newSpecialist && teamJson.data.members[0]) {
+          setNewSpecialist(teamJson.data.members[0].id);
+        }
+      }
+    } catch {
+      setErrorMsg(t("خطا در ارتباط با سرور.", "Network error loading team and departments."));
+    } finally {
+      setLoading(false);
+    }
+  }, [workspaceId, siteId, t, newSpecialist]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadAll();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadAll]);
+
+  const activeCount = departments.filter((d) => d.is_enabled).length;
+
+  const toggleDept = async (dept: DepartmentItem) => {
+    if (!workspaceId || !canManageDepts) return;
+    setBusyId(dept.id);
+    try {
+      const res = await fetch("/api/v1/departments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId,
+          siteId,
+          departmentId: dept.id,
+          isEnabled: !dept.is_enabled,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
+      if (!res.ok || !json.success) {
+        pushToast({
+          title:
+            json.error?.message ??
+            t("تغییر وضعیت دپارتمان ناموفق بود.", "Failed to update department."),
+          variant: "danger",
+        });
+        return;
+      }
+      await loadAll();
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const updateSpecialist = (id: string, specialistId: string) => {
-    setDepartments((prev) => prev.map((d) => (d.id === id ? { ...d, specialistId } : d)));
-    pushToast({
-      title: t("کارشناس مسئول دپارتمان به‌روزرسانی شد", "Department specialist updated"),
-      variant: "success",
-    });
+  const updateSpecialist = async (deptId: string, specialistId: string) => {
+    if (!workspaceId || !canManageDepts) return;
+    setBusyId(deptId);
+    try {
+      const res = await fetch("/api/v1/departments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId,
+          siteId,
+          departmentId: deptId,
+          assignedAgentIds: specialistId ? [specialistId] : [],
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
+      if (!res.ok || !json.success) {
+        pushToast({
+          title:
+            json.error?.message ??
+            t("تغییر کارشناس دپارتمان ناموفق بود.", "Failed to assign specialist."),
+          variant: "danger",
+        });
+        return;
+      }
+      await loadAll();
+      pushToast({
+        title: t("کارشناس مسئول دپارتمان در سرور ذخیره شد", "Department specialist saved"),
+        variant: "success",
+      });
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleCreateDept = () => {
-    if (!newName.trim()) return;
-    const trimmedName = newName.trim();
-    const trimmedDesc = newDesc.trim();
-    setDepartments((prev) => [
-      ...prev,
-      {
-        id: `custom-${Date.now()}`,
-        nameFa: trimmedName,
-        nameEn: trimmedName,
-        descFa: trimmedDesc || "دپارتمان اختصاصی سایت",
-        descEn: trimmedDesc || "Custom site department",
-        emoji: newEmoji,
-        color: "#6366F1",
-        isDefault: false,
-        isEnabled: true,
-        specialistId: newSpecialist,
-      },
-    ]);
-    setNewName("");
-    setNewDesc("");
-    setDeptModalOpen(false);
-    pushToast({
-      title: t("دپارتمان جدید ساخته و فعال شد", "Custom department created and enabled"),
-      variant: "success",
-    });
+  const handleDeleteDept = async (dept: DepartmentItem) => {
+    if (!workspaceId || !canManageDepts || dept.is_default) return;
+    setBusyId(dept.id);
+    try {
+      const sp = new URLSearchParams({ workspaceId, siteId, departmentId: dept.id });
+      const res = await fetch(`/api/v1/departments?${sp.toString()}`, { method: "DELETE" });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
+      if (!res.ok || !json.success) {
+        pushToast({
+          title:
+            json.error?.message ?? t("حذف دپارتمان ناموفق بود.", "Failed to delete department."),
+          variant: "danger",
+        });
+        return;
+      }
+      await loadAll();
+      pushToast({
+        title: t("دپارتمان سفارشی حذف شد", "Custom department deleted"),
+        variant: "success",
+      });
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleInvite = () => {
-    if (!inviteEmail.trim()) return;
-    const handle = inviteEmail.split("@")[0] ?? "Member";
-    setMembers((prev) => [
-      ...prev,
-      {
-        id: `m-${Date.now()}`,
-        nameFa: handle,
-        nameEn: handle,
-        email: inviteEmail.trim().toLowerCase(),
-        role: inviteRole,
-        online: false,
-      },
-    ]);
-    setInviteEmail("");
-    setInviteOpen(false);
-    pushToast({
-      title: t(
-        "دعوت‌نامه ایمیلی با توکن یک‌بارمصرف ایجاد شد",
-        "Single-use email invitation token created",
-      ),
-      variant: "success",
-    });
+  const handleCreateDept = async () => {
+    if (!workspaceId || !newName.trim() || !canManageDepts) return;
+    setSubmittingDept(true);
+    try {
+      const res = await fetch("/api/v1/departments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId,
+          siteId,
+          name: newName.trim(),
+          description: newDesc.trim(),
+          emoji: newEmoji,
+          color: "#6366F1",
+          greetingMessage: "",
+          isEnabled: true,
+          ...(newSpecialist ? { assignedAgentIds: [newSpecialist] } : {}),
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
+      if (!res.ok || !json.success) {
+        pushToast({
+          title:
+            json.error?.message ??
+            t("ساخت دپارتمان جدید ناموفق بود.", "Failed to create department."),
+          variant: "danger",
+        });
+        return;
+      }
+      setNewName("");
+      setNewDesc("");
+      setDeptModalOpen(false);
+      await loadAll();
+      pushToast({
+        title: t("دپارتمان جدید در دیتابیس ساخته شد", "Custom department created"),
+        variant: "success",
+      });
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setSubmittingDept(false);
+    }
   };
+
+  const handleInvite = async () => {
+    if (!workspaceId || !inviteEmail.trim() || !canManageTeam) return;
+    setSubmittingInvite(true);
+    try {
+      const res = await fetch("/api/v1/team/invitations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId,
+          siteId,
+          email: inviteEmail.trim().toLowerCase(),
+          role: inviteRole,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<{
+        invitePath?: string;
+      }>;
+      if (!res.ok || !json.success || !json.data?.invitePath) {
+        pushToast({
+          title:
+            json.error?.message ??
+            t("ارسال دعوت‌نامه ناموفق بود.", "Failed to create team invitation."),
+          variant: "danger",
+        });
+        return;
+      }
+
+      const fullUrl =
+        typeof window !== "undefined"
+          ? `${window.location.origin}${json.data.invitePath}`
+          : json.data.invitePath;
+      setLastInviteLink(fullUrl);
+      setInviteEmail("");
+      setInviteOpen(false);
+      await loadAll();
+      pushToast({
+        title: t("دعوت‌نامه یک‌بارمصرف امن در سرور ایجاد شد", "Single-use invitation created"),
+        variant: "success",
+      });
+    } catch {
+      pushToast({ title: t("خطای شبکه", "Network error"), variant: "danger" });
+    } finally {
+      setSubmittingInvite(false);
+    }
+  };
+
+  const invitableRoles: Array<{ value: Exclude<TenantRole, "OWNER">; label: string }> = (
+    ["ADMIN", "SUPERVISOR", "AGENT", "VIEWER"] as const
+  )
+    .filter((r) => (currentRole ? canManageTargetRole(currentRole, r) : false))
+    .map((r) => ({ value: r, label: r }));
 
   return (
     <div className="space-y-6" data-site={siteId}>
@@ -228,12 +361,12 @@ export function TeamDepartmentsClient({
             ]}
           />
           <h1 className="mt-2 text-2xl font-extrabold">
-            {t("مدیریت تیم و دپارتمان‌های انتخابی", "Team & Selectable Departments")}
+            {t("مدیریت تیم و دپارتمان‌ها", "Team & Departments")}
           </h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
             {t(
-              "دپارتمان‌های پیش‌فرض هرگز به اشتباه حذف نمی‌شوند؛ کافیست تیک آن‌ها را بزنید یا بردارید و کارشناس مجزا تعیین کنید.",
-              "Starter departments can never be accidentally deleted — toggle them via checkboxes and assign dedicated specialists.",
+              "دپارتمان‌های سیستمی توسط دیتابیس محافظت می‌شوند و تمام عملیات با RBAC سمت سرور ثبت می‌گردد.",
+              "System departments are database-protected and all mutations enforce server-side RBAC.",
             )}
           </p>
         </div>
@@ -248,248 +381,268 @@ export function TeamDepartmentsClient({
                 `دپارتمان‌ها (${activeCount}/${departments.length})`,
                 `Departments (${activeCount}/${departments.length})`,
               ),
+              icon: <Sparkles className="h-3.5 w-3.5" />,
             },
             {
               value: "members",
-              label: t(`اعضای تیم (${members.length})`, `Members (${members.length})`),
+              label: t(`اعضای تیم (${members.length})`, `Team (${members.length})`),
+              icon: <Users className="h-3.5 w-3.5" />,
             },
-            { value: "macros", label: t("پاسخ‌های آماده", "Macros") },
           ]}
         />
       </div>
 
-      {tab === "departments" ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-            <div className="text-xs text-[var(--text-secondary)]">
-              <strong className="text-[var(--text-primary)]">
-                {t(`${activeCount} دپارتمان فعال`, `${activeCount} active departments`)}
-              </strong>{" "}
-              {t("در ویجت سایت نمایش داده می‌شود.", "currently shown in your chat widget.")}
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Plus className="h-4 w-4" />}
-              onClick={() => setDeptModalOpen(true)}
-            >
-              {t("ساخت دپارتمان اختصاصی", "New Custom Department")}
-            </Button>
-          </div>
+      {errorMsg ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger-fg)]"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={() => void loadAll()}
+          >
+            {t("تلاش مجدد", "Retry")}
+          </Button>
+        </div>
+      ) : null}
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {departments.map((dept) => {
-              const deptName = isFa ? dept.nameFa : dept.nameEn;
-              return (
-                <div
-                  key={dept.id}
-                  style={{ boxShadow: dept.isEnabled ? "var(--shadow-card)" : undefined }}
-                  className={[
-                    "flex flex-col justify-between gap-4 rounded-2xl border p-5 transition-all",
-                    dept.isEnabled
-                      ? "border-[var(--primary-soft-border)] bg-[var(--bg-surface)]"
-                      : "border-[var(--border-default)] bg-[var(--bg-sidebar)] opacity-75",
-                  ].join(" ")}
-                >
-                  <div>
+      {lastInviteLink ? (
+        <Card elevated className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-[var(--success-fg)]">
+              {t(
+                "لینک دعوت یک‌بارمصرف ایجاد شد (فقط همین یک بار نمایش داده می‌شود):",
+                "One-time invitation link created (shown once):",
+              )}
+            </p>
+            <code
+              dir="ltr"
+              className="mt-1 block truncate font-mono text-xs text-[var(--text-secondary)]"
+            >
+              {lastInviteLink}
+            </code>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={<Copy className="h-3.5 w-3.5" />}
+            onClick={() => {
+              void navigator.clipboard.writeText(lastInviteLink);
+              pushToast({ title: t("لینک کپی شد", "Link copied"), variant: "info" });
+            }}
+          >
+            {t("کپی لینک", "Copy Link")}
+          </Button>
+        </Card>
+      ) : null}
+
+      {loading ? (
+        <Card
+          elevated
+          className="flex items-center justify-center gap-2 py-12 text-xs text-[var(--text-muted)]"
+        >
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {t("در حال بارگذاری اطلاعات تیم و دپارتمان‌ها...", "Loading team and departments...")}
+        </Card>
+      ) : tab === "departments" ? (
+        <div className="space-y-4">
+          {canManageDepts ? (
+            <div className="flex justify-end">
+              <Button
+                variant="primary"
+                leftIcon={<Plus className="h-4 w-4" />}
+                onClick={() => setDeptModalOpen(true)}
+              >
+                {t("ساخت دپارتمان سفارشی", "Create Custom Department")}
+              </Button>
+            </div>
+          ) : null}
+
+          {departments.length === 0 ? (
+            <Card elevated className="p-8 text-center text-xs text-[var(--text-muted)]">
+              {t("هیچ دپارتمانی برای این سایت ثبت نشده است.", "No departments configured yet.")}
+            </Card>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {departments.map((d) => {
+                const primaryUserId = d.department_members?.[0]?.user_id ?? "";
+                return (
+                  <Card key={d.id} elevated className="space-y-4 p-5">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <span
-                          style={{ backgroundColor: `${dept.color}20` }}
-                          className="flex h-11 w-11 items-center justify-center rounded-xl text-xl"
+                      <div className="flex items-start gap-3">
+                        <button
+                          type="button"
+                          disabled={!canManageDepts || busyId === d.id}
+                          onClick={() => void toggleDept(d)}
+                          aria-label={t("تغییر وضعیت فعال دپارتمان", "Toggle department enabled")}
+                          className={[
+                            "mt-0.5 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                            d.is_enabled
+                              ? "border-[var(--primary-border)] bg-[var(--primary-bg)] text-white"
+                              : "border-[var(--border-strong)] bg-[var(--bg-subtle)]",
+                          ].join(" ")}
                         >
-                          {dept.emoji}
-                        </span>
+                          {d.is_enabled ? <Check className="h-3.5 w-3.5" /> : null}
+                        </button>
                         <div>
-                          <h2 className="text-sm font-bold text-[var(--text-primary)]">
-                            {deptName}
-                          </h2>
-                          <Badge tone={dept.isDefault ? "neutral" : "primary"} className="mt-1">
-                            {dept.isDefault
-                              ? t("پیش‌فرض ایمن", "Safe Default")
-                              : t("اختصاصی", "Custom")}
-                          </Badge>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-base">{d.emoji}</span>
+                            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                              {d.name}
+                            </h2>
+                            {d.is_default ? (
+                              <Badge tone="neutral">
+                                <Shield className="h-3 w-3" />
+                                {t("پیش‌فرض محافظت‌شده", "Protected Default")}
+                              </Badge>
+                            ) : (
+                              <Badge tone="primary">{t("سفارشی", "Custom")}</Badge>
+                            )}
+                          </div>
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                            {d.description || t("بدون توضیح", "No description")}
+                          </p>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={dept.isEnabled}
-                        aria-label={`Toggle ${deptName}`}
-                        onClick={() => toggleDept(dept.id)}
-                        className={[
-                          "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-all",
-                          dept.isEnabled
-                            ? "border-[var(--primary-border)] bg-[var(--primary-bg)] text-white"
-                            : "border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:border-[var(--primary-border)]",
-                        ].join(" ")}
-                      >
-                        {dept.isEnabled ? <Check className="h-4 w-4 stroke-[3]" /> : null}
-                      </button>
+                      {!d.is_default && canManageDepts ? (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          loading={busyId === d.id}
+                          leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                          onClick={() => void handleDeleteDept(d)}
+                        >
+                          {t("حذف", "Delete")}
+                        </Button>
+                      ) : null}
                     </div>
 
-                    <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
-                      {isFa ? dept.descFa : dept.descEn}
-                    </p>
-                  </div>
-
-                  <CustomSelect
-                    label={t("کارشناس مسئول این بخش", "Assigned Specialist")}
-                    value={dept.specialistId}
-                    onChange={(val) => updateSpecialist(dept.id, val)}
-                    options={members.map((m) => ({
-                      value: m.id,
-                      label: isFa ? m.nameFa : m.nameEn,
-                      subtitle: m.role,
-                      badge: m.online ? t("آنلاین", "Online") : t("آفلاین", "Offline"),
-                    }))}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : tab === "members" ? (
-        <Card className="p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-              <h2 className="text-sm font-bold">
-                {t("اعضای تیم و سطوح دسترسی (RBAC)", "Team Members & RBAC Roles")}
-              </h2>
+                    {members.length > 0 ? (
+                      <div className="border-t border-[var(--border-default)] pt-3">
+                        <CustomSelect
+                          label={t("کارشناس مسئول", "Assigned Specialist")}
+                          value={primaryUserId}
+                          onChange={(val) => void updateSpecialist(d.id, val)}
+                          options={[
+                            { value: "", label: t("تخصیص‌نیافته", "Unassigned") },
+                            ...members.map((m) => ({
+                              value: m.id,
+                              label: `${m.name} (${m.role})`,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    ) : null}
+                  </Card>
+                );
+              })}
             </div>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<UserPlus className="h-4 w-4" />}
-              onClick={() => setInviteOpen(true)}
-            >
-              {t("دعوت عضو جدید", "Invite Member")}
-            </Button>
-          </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {canManageTeam && invitableRoles.length > 0 ? (
+            <div className="flex justify-end">
+              <Button
+                variant="primary"
+                leftIcon={<UserPlus className="h-4 w-4" />}
+                onClick={() => {
+                  setInviteRole(invitableRoles[0]?.value ?? "AGENT");
+                  setInviteOpen(true);
+                }}
+              >
+                {t("دعوت عضو جدید", "Invite Team Member")}
+              </Button>
+            </div>
+          ) : null}
 
-          <div className="divide-y divide-[var(--border-default)]">
-            {members.map((m) => {
-              const memberName = isFa ? m.nameFa : m.nameEn;
-              return (
-                <div
-                  key={m.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3.5"
-                >
+          <Card elevated className="divide-y divide-[var(--border-default)]">
+            {members.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+                {t("عضوی در این سایت یافت نشد.", "No active site members found.")}
+              </div>
+            ) : (
+              members.map((m) => (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="flex items-center gap-3">
-                    <Avatar name={memberName} status={m.online ? "online" : "offline"} />
+                    <Avatar name={m.name} size="sm" status={m.online ? "online" : "offline"} />
                     <div>
-                      <p className="text-sm font-bold">{memberName}</p>
+                      <p className="text-sm font-bold text-[var(--text-primary)]">{m.name}</p>
                       <p className="font-mono text-xs text-[var(--text-muted)]">{m.email}</p>
                     </div>
                   </div>
-                  <Badge tone={m.role === "OWNER" ? "primary" : "info"}>
-                    <Shield className="h-3 w-3" />
+                  <Badge tone={m.role === "OWNER" || m.role === "ADMIN" ? "primary" : "neutral"}>
                     {m.role}
                   </Badge>
                 </div>
-              );
-            })}
-          </div>
-        </Card>
-      ) : (
-        <Card className="space-y-3 p-5">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-            <h2 className="text-sm font-bold">
-              {t("پاسخ‌های آماده (Shared & Personal Macros)", "Shared & Personal Macros")}
-            </h2>
-          </div>
-          <p className="text-xs text-[var(--text-muted)]">
-            {t(
-              "در صندوق گفتگو کافیست کاراکتر / را تایپ کنید تا پاسخ‌های زیر بلافاصله درج شوند.",
-              "Type / inside the Live Inbox composer to insert any macro below instantly.",
+              ))
             )}
-          </p>
-          <div className="grid gap-3 md:grid-cols-3">
-            {[
-              {
-                code: "/salam",
-                title: t("خوش‌آمدگویی سریع", "Quick Greeting"),
-                scope: t("تیمی", "Shared"),
-              },
-              {
-                code: "/install",
-                title: t("راهنمای نصب اسکریپت", "Widget Install Guide"),
-                scope: t("تیمی", "Shared"),
-              },
-              {
-                code: "/resolved",
-                title: t("پایان محترمانه گفتگو", "Polite Closing"),
-                scope: t("شخصی", "Personal"),
-              },
-            ].map((mac) => (
-              <div
-                key={mac.code}
-                className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-[var(--primary-soft-fg)]">
-                    {mac.code}
-                  </span>
-                  <Badge tone="neutral">{mac.scope}</Badge>
-                </div>
-                <p className="mt-2 text-xs font-semibold">{mac.title}</p>
+          </Card>
+
+          {pendingInvitations.length > 0 ? (
+            <Card elevated className="space-y-3 p-5">
+              <h3 className="text-xs font-bold text-[var(--text-secondary)]">
+                {t("دعوت‌نامه‌های در انتظار پذیرش", "Pending Invitations")}
+              </h3>
+              <div className="space-y-2">
+                {pendingInvitations.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="flex items-center justify-between rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs"
+                  >
+                    <span className="font-mono">{inv.email}</span>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="warning">{inv.role}</Badge>
+                      <span className="text-[var(--text-muted)]">
+                        {new Date(inv.expires_at).toLocaleDateString(isFa ? "fa-IR" : "en-US")}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </Card>
+            </Card>
+          ) : null}
+        </div>
       )}
 
-      {/* Custom Department Builder Modal */}
+      {/* Create Custom Department Modal */}
       <Modal
         open={deptModalOpen}
         onClose={() => setDeptModalOpen(false)}
-        title={t("ساخت دپارتمان اختصاصی جدید", "Create Custom Department")}
-        description={t(
-          "این دپارتمان در لیست چک‌باکس‌ها اضافه می‌شود و می‌توانید هر زمان آن را فعال یا غیرفعال کنید.",
-          "This department will appear in your checkbox grid and can be toggled on or off anytime.",
-        )}
-        footer={
-          <>
-            <Button variant="secondary" size="sm" onClick={() => setDeptModalOpen(false)}>
-              {t("انصراف", "Cancel")}
-            </Button>
-            <Button variant="primary" size="sm" onClick={handleCreateDept}>
-              {t("ایجاد و فعال‌سازی", "Create & Enable")}
-            </Button>
-          </>
-        }
+        title={t("ایجاد دپارتمان سفارشی جدید", "Create Custom Department")}
       >
         <div className="space-y-4">
           <Input
             label={t("نام دپارتمان", "Department Name")}
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder={t("مثلاً: پیگیری مرسولات پستی", "e.g. Order Shipping & Tracking")}
+            placeholder={t("مثلاً: پشتیبانی سازمانی VIP", "e.g. Enterprise VIP Support")}
           />
           <Textarea
-            label={t("توضیح کوتاه برای مشتری", "Short Customer Description")}
+            label={t("توضیح کوتاه", "Description")}
+            rows={2}
             value={newDesc}
             onChange={(e) => setNewDesc(e.target.value)}
-            placeholder={t(
-              "مثلاً: استعلام وضعیت ارسال و کد رهگیری مرسوله",
-              "e.g. Check shipment status and tracking codes",
-            )}
           />
-          <div>
-            <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
-              {t("انتخاب آیکون", "Choose Icon")}
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              {t("ایموجی", "Emoji")}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {EMOJI_CHOICES.map((em) => (
                 <button
                   key={em}
                   type="button"
                   onClick={() => setNewEmoji(em)}
                   className={[
-                    "flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border text-lg",
+                    "flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border text-base",
                     newEmoji === em
                       ? "border-[var(--primary-border)] bg-[var(--primary-soft-bg)]"
                       : "border-[var(--border-default)] bg-[var(--bg-subtle)]",
@@ -500,16 +653,19 @@ export function TeamDepartmentsClient({
               ))}
             </div>
           </div>
-          <CustomSelect
-            label={t("کارشناس مسئول", "Assigned Specialist")}
-            value={newSpecialist}
-            onChange={setNewSpecialist}
-            options={members.map((m) => ({
-              value: m.id,
-              label: isFa ? m.nameFa : m.nameEn,
-              subtitle: m.role,
-            }))}
-          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setDeptModalOpen(false)}>
+              {t("انصراف", "Cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              loading={submittingDept}
+              disabled={!newName.trim()}
+              onClick={() => void handleCreateDept()}
+            >
+              {t("ایجاد دپارتمان", "Create Department")}
+            </Button>
+          </div>
         </div>
       </Modal>
 
@@ -517,21 +673,7 @@ export function TeamDepartmentsClient({
       <Modal
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
-        title={t("دعوت همکار به فضای کاری", "Invite Teammate to Workspace")}
-        description={t(
-          "دعوت‌نامه با توکن یک‌بارمصرف SHA-256 و انقضای ۷۲ ساعته ساخته می‌شود.",
-          "Generates a single-use SHA-256 invitation token valid for 72 hours.",
-        )}
-        footer={
-          <>
-            <Button variant="secondary" size="sm" onClick={() => setInviteOpen(false)}>
-              {t("انصراف", "Cancel")}
-            </Button>
-            <Button variant="primary" size="sm" onClick={handleInvite}>
-              {t("ارسال دعوت‌نامه", "Send Invitation")}
-            </Button>
-          </>
-        }
+        title={t("دعوت عضو جدید به سایت", "Invite Member to Site")}
       >
         <div className="space-y-4">
           <Input
@@ -543,38 +685,24 @@ export function TeamDepartmentsClient({
             placeholder="teammate@company.com"
           />
           <CustomSelect
-            label={t("نقش کاربری (RBAC)", "Tenant Role (RBAC)")}
+            label={t("نقش RBAC", "RBAC Role")}
             value={inviteRole}
             onChange={(v) => setInviteRole(v as Exclude<TenantRole, "OWNER">)}
-            options={[
-              {
-                value: "ADMIN",
-                label: t("مدیر سایت (ADMIN)", "Admin (ADMIN)"),
-                subtitle: t("مدیریت تیم، ویجت و تنظیمات", "Manage team, widget, and settings"),
-              },
-              {
-                value: "SUPERVISOR",
-                label: t("سرپرست (SUPERVISOR)", "Supervisor (SUPERVISOR)"),
-                subtitle: t("نظارت SLA و تخصیص گفتگو", "SLA oversight and routing assignment"),
-              },
-              {
-                value: "AGENT",
-                label: t("پشتیبان (AGENT)", "Support Agent (AGENT)"),
-                subtitle: t(
-                  "پاسخ‌گویی به گفتگوها و یادداشت داخلی",
-                  "Reply to chats and write internal notes",
-                ),
-              },
-              {
-                value: "VIEWER",
-                label: t("ناظر (VIEWER)", "Viewer (VIEWER)"),
-                subtitle: t(
-                  "دسترسی فقط خواندنی به گزارش‌ها",
-                  "Read-only access to analytics and threads",
-                ),
-              },
-            ]}
+            options={invitableRoles}
           />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setInviteOpen(false)}>
+              {t("انصراف", "Cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              loading={submittingInvite}
+              disabled={!inviteEmail.trim()}
+              onClick={() => void handleInvite()}
+            >
+              {t("ساخت لینک دعوت امن", "Create Invitation")}
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>

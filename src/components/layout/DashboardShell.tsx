@@ -37,10 +37,10 @@ export interface DashboardShellProps {
 }
 
 export function DashboardShell({
-  workspaceSlug = "acme",
-  siteId = "default-site",
+  workspaceSlug = "",
+  siteId = "",
   userName,
-  userEmail = "admin@pingdesk.app",
+  userEmail = "",
   children,
   fullBleed = false,
 }: DashboardShellProps) {
@@ -58,7 +58,7 @@ export function DashboardShell({
     pushToast,
   } = useApp();
 
-  const resolvedUserName = userName ?? t("علی فتوحی", "Ali Fotoohi");
+  const resolvedUserName = userName?.trim() || userEmail || t("حساب کاربری", "Account");
 
   const navItems = useMemo(
     () => [
@@ -144,15 +144,25 @@ export function DashboardShell({
 
   const handleLogout = async () => {
     try {
-      await fetch("/api/v1/auth/logout", { method: "POST" });
+      const res = await fetch("/api/v1/auth/logout?scope=local", { method: "POST" });
+      if (!res.ok) {
+        pushToast({
+          title: t("خروج از حساب ناموفق بود", "Failed to sign out"),
+          variant: "danger",
+        });
+        return;
+      }
+      pushToast({
+        title: t("با موفقیت از حساب خارج شدید", "Signed out successfully"),
+        variant: "info",
+      });
+      router.replace("/login");
     } catch {
-      // Proceed to login redirect cleanly
+      pushToast({
+        title: t("خطا در ارتباط با سرور هنگام خروج", "Network error signing out"),
+        variant: "danger",
+      });
     }
-    pushToast({
-      title: t("با موفقیت از حساب خارج شدید", "Signed out successfully"),
-      variant: "info",
-    });
-    router.push("/login");
   };
 
   return (

@@ -1,7 +1,7 @@
 import React from "react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { SiteAnalyticsClient } from "@/features/dashboard/WorkspaceClients";
-import { getSiteAnalyticsData } from "@/lib/data/server-loaders";
+import { getSiteAnalyticsData, resolveWorkspaceSiteContext } from "@/lib/data/server-loaders";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,10 @@ export default async function SiteAnalyticsPage({
   readonly params: Promise<{ workspaceSlug: string; siteId: string }>;
 }) {
   const { workspaceSlug, siteId } = await params;
-  const { user, analytics } = await getSiteAnalyticsData();
+  const [ctx, { user, analytics }] = await Promise.all([
+    resolveWorkspaceSiteContext(workspaceSlug, siteId),
+    getSiteAnalyticsData(workspaceSlug, siteId),
+  ]);
 
   return (
     <DashboardShell
@@ -20,7 +23,12 @@ export default async function SiteAnalyticsPage({
       userName={user.authenticated ? user.fullName : undefined}
       userEmail={user.email}
     >
-      <SiteAnalyticsClient workspaceSlug={workspaceSlug} analytics={analytics} />
+      <SiteAnalyticsClient
+        workspaceId={ctx.workspaceId}
+        workspaceSlug={workspaceSlug}
+        siteId={siteId}
+        analytics={analytics}
+      />
     </DashboardShell>
   );
 }

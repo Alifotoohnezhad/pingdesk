@@ -1,7 +1,7 @@
 import React from "react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { TeamDepartmentsClient } from "@/features/team/TeamDepartmentsClient";
-import { getServerUserProfile } from "@/lib/data/server-loaders";
+import { resolveWorkspaceSiteContext } from "@/lib/data/server-loaders";
 
 export const dynamic = "force-dynamic";
 
@@ -10,15 +10,20 @@ export default async function SiteTeamPage({
 }: {
   readonly params: Promise<{ workspaceSlug: string; siteId: string }>;
 }) {
-  const [{ workspaceSlug, siteId }, user] = await Promise.all([params, getServerUserProfile()]);
+  const { workspaceSlug, siteId } = await params;
+  const ctx = await resolveWorkspaceSiteContext(workspaceSlug, siteId);
   return (
     <DashboardShell
       workspaceSlug={workspaceSlug}
       siteId={siteId}
-      userName={user.authenticated ? user.fullName : undefined}
-      userEmail={user.email}
+      userName={ctx.user.authenticated ? ctx.user.fullName : undefined}
+      userEmail={ctx.user.email}
     >
-      <TeamDepartmentsClient workspaceSlug={workspaceSlug} siteId={siteId} />
+      <TeamDepartmentsClient
+        workspaceId={ctx.workspaceId}
+        workspaceSlug={workspaceSlug}
+        siteId={siteId}
+      />
     </DashboardShell>
   );
 }

@@ -16,7 +16,7 @@ export default async function WorkspaceOverviewPage({
   return (
     <DashboardShell
       workspaceSlug={workspaceSlug}
-      siteId={data.defaultSiteId}
+      {...(data.defaultSiteId ? { siteId: data.defaultSiteId } : {})}
       userName={data.user.authenticated ? data.user.fullName : undefined}
       userEmail={data.user.email}
     >
