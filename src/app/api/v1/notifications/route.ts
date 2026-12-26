@@ -20,7 +20,7 @@ export async function GET() {
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase
       .from("notifications")
-      .select("id, type, title, body, link_path, read_at, created_at")
+      .select("id, event_type, title, body, link_path, read_at, created_at")
       .eq("user_id", user.userId)
       .order("created_at", { ascending: false })
       .limit(50);
@@ -56,11 +56,19 @@ export async function PATCH(req: NextRequest) {
     }
 
     const supabase = await createSupabaseServerClient();
-    await supabase
+    const { error } = await supabase
       .from("notifications")
       .update({ read_at: new Date().toISOString() })
       .eq("user_id", user.userId)
       .in("id", parsed.data.notificationIds);
+
+    if (error) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to mark notifications as read.",
+        statusCode: 500,
+      });
+    }
 
     return NextResponse.json(createSuccessResponse({ updated: true }, requestId));
   } catch (error) {

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { hasSitePermission } from "@/config/permissions";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
 import { requireTenantPermission } from "@/lib/security/server-auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -43,8 +44,8 @@ export async function GET(req: NextRequest) {
         id, workspace_id, site_id, department_id, visitor_identity_id,
         assigned_agent_id, status, priority, subject, tags, version,
         first_response_at, resolved_at, last_message_at, last_message_preview,
-        unread_count_agent, created_at, updated_at,
-        visitor_identities ( id, display_name, email, locale, metadata ),
+        created_at, updated_at,
+        visitor_identities ( id, display_name, email, first_seen_at, last_seen_at, metadata ),
         departments ( id, name, emoji, color )
       `,
       )
@@ -62,7 +63,14 @@ export async function GET(req: NextRequest) {
     if (departmentId) {
       query = query.eq("department_id", departmentId);
     }
-    if (assigned === "me") {
+    const canReadAll = hasSitePermission(
+      ctx.siteRole ?? ctx.workspaceRole,
+      "conversation:read_all",
+    );
+    if (!canReadAll) {
+      // AGENT and VIEWER are strictly scoped to conversations assigned to them
+      query = query.eq("assigned_agent_id", ctx.userId);
+    } else if (assigned === "me") {
       query = query.eq("assigned_agent_id", ctx.userId);
     } else if (assigned === "unassigned") {
       query = query.is("assigned_agent_id", null);

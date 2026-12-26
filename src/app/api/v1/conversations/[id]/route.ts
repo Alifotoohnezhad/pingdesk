@@ -1,10 +1,14 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { assertPermission, hasSitePermission, type Permission } from "@/config/permissions";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
 import { assertMutationCsrf, requireTenantPermission } from "@/lib/security/server-auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { updateConversationDtoSchema } from "@/lib/validation/schemas";
-import { isAllowedStatusTransition, type ConversationStatus } from "@/types/domain";
+import type {
+  UpdateConversationAtomicArgs,
+  UpdateConversationAtomicResult,
+} from "@/types/database";
 
 export const runtime = "nodejs";
 
@@ -29,20 +33,29 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     });
 
     const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase
+    const canReadAll = hasSitePermission(
+      ctx.siteRole ?? ctx.workspaceRole,
+      "conversation:read_all",
+    );
+    let query = supabase
       .from("conversations")
       .select(
         `
         *,
-        visitor_identities ( id, display_name, email, locale, metadata, created_at ),
+        visitor_identities ( id, display_name, email, first_seen_at, last_seen_at, metadata ),
         departments ( id, name, emoji, color ),
         conversation_events ( id, event_type, actor_user_id, payload, created_at )
       `,
       )
       .eq("id", id)
       .eq("workspace_id", ctx.workspaceId)
-      .eq("site_id", ctx.siteId)
-      .maybeSingle();
+      .eq("site_id", ctx.siteId);
+
+    if (!canReadAll) {
+      query = query.eq("assigned_agent_id", ctx.userId);
+    }
+
+    const { data, error } = await query.maybeSingle();
 
     if (error || !data) {
       throw new AppError({
@@ -84,62 +97,68 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       });
     }
 
-    const requiredPerm =
-      parsed.data.assignedAgentId !== undefined
-        ? "conversation:assign"
-        : parsed.data.priority !== undefined
-          ? "conversation:priority"
-          : "conversation:status";
+    const requiredPermissions: Permission[] = [];
+    if (parsed.data.assignedAgentId !== undefined) {
+      requiredPermissions.push("conversation:assign");
+    }
+    if (parsed.data.priority !== undefined) {
+      requiredPermissions.push("conversation:priority");
+    }
+    if (parsed.data.departmentId !== undefined) {
+      requiredPermissions.push("conversation:transfer_department");
+    }
+    if (parsed.data.status !== undefined) {
+      requiredPermissions.push("conversation:status");
+      if (parsed.data.status === "ARCHIVED") {
+        requiredPermissions.push("conversation:archive");
+      }
+    }
+    if (parsed.data.tags !== undefined) {
+      requiredPermissions.push("conversation:reply");
+    }
 
+    if (requiredPermissions.length === 0) {
+      throw new AppError({
+        code: "VALIDATION_ERROR",
+        message: "At least one updatable conversation field is required.",
+        statusCode: 400,
+      });
+    }
+
+    const primaryPermission = requiredPermissions[0]!;
     const ctx = await requireTenantPermission({
       workspaceId,
       siteId,
-      permission: requiredPerm,
+      permission: primaryPermission,
     });
 
-    const supabase = await createSupabaseServerClient();
-
-    if (parsed.data.status !== undefined) {
-      const { data: current } = await supabase
-        .from("conversations")
-        .select("status")
-        .eq("id", id)
-        .eq("workspace_id", ctx.workspaceId)
-        .eq("site_id", ctx.siteId)
-        .maybeSingle();
-
-      if (!current) {
-        throw new AppError({
-          code: "NOT_FOUND",
-          message: "Conversation not found.",
-          statusCode: 404,
-        });
-      }
-
-      const role = ctx.siteRole ?? ctx.workspaceRole;
-      if (
-        !isAllowedStatusTransition(current.status as ConversationStatus, parsed.data.status, role)
-      ) {
-        throw new AppError({
-          code: "FORBIDDEN",
-          message: "Status transition is not permitted for your role.",
-          statusCode: 403,
-        });
-      }
+    const effectiveRole = ctx.siteRole ?? ctx.workspaceRole;
+    for (const perm of requiredPermissions) {
+      assertPermission(effectiveRole, perm);
     }
 
-    const { data: rpcRows, error: rpcErr } = await supabase.rpc("update_conversation_atomic", {
+    const resolvedSiteId = ctx.siteId ?? siteId;
+    const supabase = await createSupabaseServerClient();
+
+    const rpcArgs: UpdateConversationAtomicArgs = {
+      p_workspace_id: ctx.workspaceId,
+      p_site_id: resolvedSiteId,
       p_conversation_id: id,
-      p_site_id: ctx.siteId,
-      p_actor_user_id: ctx.userId,
       p_expected_version: parsed.data.expectedVersion,
-      p_status: parsed.data.status ?? null,
-      p_priority: parsed.data.priority ?? null,
-      p_assigned_agent_id:
-        parsed.data.assignedAgentId === undefined ? null : parsed.data.assignedAgentId,
-      p_clear_assignee: parsed.data.assignedAgentId === null,
-      p_department_id: parsed.data.departmentId === undefined ? null : parsed.data.departmentId,
-    });
+      p_actor_user_id: ctx.userId,
+      p_new_status: parsed.data.status ?? null,
+      p_new_agent_id: parsed.data.assignedAgentId ?? null,
+      p_unassign: parsed.data.assignedAgentId === null,
+      p_new_department_id: parsed.data.departmentId ?? null,
+      p_clear_department: parsed.data.departmentId === null,
+      p_new_priority: parsed.data.priority ?? null,
+      p_new_tags: parsed.data.tags ?? null,
+    };
+
+    const { data: rpcRows, error: rpcErr } = await supabase.rpc(
+      "update_conversation_atomic",
+      rpcArgs,
+    );
 
     if (rpcErr || !Array.isArray(rpcRows) || rpcRows.length === 0) {
       throw new AppError({
@@ -149,18 +168,42 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       });
     }
 
-    const row = rpcRows[0] as {
-      outcome: string;
-      new_version: number | null;
-      latest_status: string | null;
-      latest_assigned_agent_id: string | null;
-    };
+    const row = rpcRows[0] as UpdateConversationAtomicResult;
+
+    if (row.outcome === "FORBIDDEN") {
+      throw new AppError({
+        code: "FORBIDDEN",
+        message: "You are not authorized to modify this conversation.",
+        statusCode: 403,
+      });
+    }
 
     if (row.outcome === "NOT_FOUND") {
       throw new AppError({
         code: "NOT_FOUND",
         message: "Conversation not found.",
         statusCode: 404,
+      });
+    }
+
+    if (row.outcome === "INVALID_TRANSITION") {
+      throw new AppError({
+        code: "VALIDATION_ERROR",
+        message:
+          "Requested status transition is not permitted from the current conversation state.",
+        statusCode: 422,
+        details: {
+          version: row.current_version,
+          status: row.status,
+        },
+      });
+    }
+
+    if (row.outcome === "INVALID_TARGET") {
+      throw new AppError({
+        code: "VALIDATION_ERROR",
+        message: "Target agent or department does not belong to this site.",
+        statusCode: 400,
       });
     }
 
@@ -175,9 +218,12 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
             message: "Conversation was modified by another teammate. Syncing latest state.",
             requestId,
             details: {
-              version: row.new_version,
-              status: row.latest_status,
-              assignedAgentId: row.latest_assigned_agent_id,
+              version: row.current_version,
+              status: row.status,
+              assignedAgentId: row.assigned_agent_id,
+              departmentId: row.department_id,
+              priority: row.priority,
+              tags: row.tags,
             },
           },
         },
@@ -185,12 +231,23 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       );
     }
 
+    if (row.outcome !== "UPDATED") {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Unexpected atomic update outcome.",
+        statusCode: 500,
+      });
+    }
+
     return NextResponse.json(
       createSuccessResponse(
         {
-          version: row.new_version,
-          status: row.latest_status,
-          assignedAgentId: row.latest_assigned_agent_id,
+          version: row.current_version,
+          status: row.status,
+          assignedAgentId: row.assigned_agent_id,
+          departmentId: row.department_id,
+          priority: row.priority,
+          tags: row.tags,
         },
         requestId,
       ),

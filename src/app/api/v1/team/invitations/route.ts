@@ -29,10 +29,15 @@ export async function POST(req: NextRequest) {
 
     const ctx = await requireTenantPermission({
       workspaceId: parsed.data.workspaceId,
+      siteId: parsed.data.siteId,
       permission: "team:manage",
     });
 
-    if (!canManageTargetRole(ctx.workspaceRole, parsed.data.role)) {
+    const effectiveSiteRole = ctx.siteRole ?? ctx.workspaceRole;
+    if (
+      !canManageTargetRole(ctx.workspaceRole, parsed.data.role) ||
+      !canManageTargetRole(effectiveSiteRole, parsed.data.role)
+    ) {
       throw new AppError({
         code: "FORBIDDEN",
         message: "Cannot invite a member with equal or higher role.",

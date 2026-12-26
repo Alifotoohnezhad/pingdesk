@@ -2,12 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
-import { writeAuditLog } from "@/lib/security/audit-log";
-import {
-  assertMutationCsrf,
-  extractClientIp,
-  requireTenantPermission,
-} from "@/lib/security/server-auth";
+import { assertMutationCsrf, requireTenantPermission } from "@/lib/security/server-auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { widgetConfigDtoSchema } from "@/lib/validation/schemas";
 
@@ -50,20 +45,36 @@ export async function GET(req: NextRequest) {
     });
 
     const supabase = await createSupabaseServerClient();
-    const { data: config } = await supabase
+    const { data: config, error: cfgErr } = await supabase
       .from("widget_configs")
-      .select("draft_config, published_config, published_version, updated_at")
+      .select("id, draft_config, published_config, published_version, updated_at")
       .eq("workspace_id", workspaceId)
       .eq("site_id", siteId)
       .maybeSingle();
 
-    const { data: versions } = await supabase
+    if (cfgErr) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to load widget configuration.",
+        statusCode: 500,
+      });
+    }
+
+    const { data: versions, error: verErr } = await supabase
       .from("widget_config_versions")
-      .select("id, version_number, config_snapshot, created_at")
+      .select("id, version_number, config_snapshot, published_at")
       .eq("workspace_id", workspaceId)
       .eq("site_id", siteId)
       .order("version_number", { ascending: false })
       .limit(15);
+
+    if (verErr) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to load widget versions.",
+        statusCode: 500,
+      });
+    }
 
     return NextResponse.json(
       createSuccessResponse({ config, versions: versions ?? [] }, requestId),
@@ -94,22 +105,36 @@ export async function PUT(req: NextRequest) {
       permission: "studio:publish",
     });
 
+    const resolvedSiteId = ctx.siteId ?? parsed.data.siteId;
     const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase
-      .from("widget_configs")
-      .upsert(
-        {
-          workspace_id: ctx.workspaceId,
-          site_id: ctx.siteId,
-          draft_config: parsed.data.config,
-          updated_by: ctx.userId,
-        },
-        { onConflict: "site_id" },
-      )
-      .select("draft_config, published_version, updated_at")
-      .single();
+    const { data: rpcRows, error } = await supabase.rpc("save_widget_draft_atomic", {
+      p_workspace_id: ctx.workspaceId,
+      p_site_id: resolvedSiteId,
+      p_draft_config: parsed.data.config,
+    });
 
-    if (error) {
+    if (error || !Array.isArray(rpcRows) || rpcRows.length === 0) {
+      if (error?.code === "42501") {
+        throw new AppError({
+          code: "FORBIDDEN",
+          message: "You do not have permission to save widget drafts.",
+          statusCode: 403,
+        });
+      }
+      if (error?.code === "P0002") {
+        throw new AppError({
+          code: "NOT_FOUND",
+          message: "Site not found.",
+          statusCode: 404,
+        });
+      }
+      if (error?.code === "22023") {
+        throw new AppError({
+          code: "VALIDATION_ERROR",
+          message: "Invalid widget draft configuration.",
+          statusCode: 400,
+        });
+      }
       throw new AppError({
         code: "INTERNAL_ERROR",
         message: "Unable to save widget draft.",
@@ -117,7 +142,7 @@ export async function PUT(req: NextRequest) {
       });
     }
 
-    return NextResponse.json(createSuccessResponse(data, requestId));
+    return NextResponse.json(createSuccessResponse(rpcRows[0], requestId));
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
     return NextResponse.json(safe.body, { status: safe.statusCode });
@@ -144,73 +169,45 @@ export async function POST(req: NextRequest) {
       permission: "studio:publish",
     });
 
-    const supabase = await createSupabaseServerClient();
-    const { data: current } = await supabase
-      .from("widget_configs")
-      .select("draft_config, published_version")
-      .eq("workspace_id", ctx.workspaceId)
-      .eq("site_id", ctx.siteId)
-      .single();
-
-    if (!current) {
+    if (parsed.data.action === "rollback" && !parsed.data.versionNumber) {
       throw new AppError({
-        code: "NOT_FOUND",
-        message: "Widget configuration not found.",
-        statusCode: 404,
+        code: "VALIDATION_ERROR",
+        message: "versionNumber is required for rollback.",
+        statusCode: 400,
       });
     }
 
-    let snapshotToPublish = current.draft_config;
-    if (parsed.data.action === "rollback") {
-      if (!parsed.data.versionNumber) {
+    const resolvedSiteId = ctx.siteId ?? parsed.data.siteId;
+    const supabase = await createSupabaseServerClient();
+    const { data: rpcRows, error: rpcErr } = await supabase.rpc("publish_widget_config_atomic", {
+      p_workspace_id: ctx.workspaceId,
+      p_site_id: resolvedSiteId,
+      p_action: parsed.data.action,
+      p_version_number: parsed.data.versionNumber ?? null,
+    });
+
+    if (rpcErr || !Array.isArray(rpcRows) || rpcRows.length === 0) {
+      if (rpcErr?.code === "42501") {
         throw new AppError({
-          code: "VALIDATION_ERROR",
-          message: "versionNumber is required for rollback.",
-          statusCode: 400,
+          code: "FORBIDDEN",
+          message: "You do not have permission to publish widget configuration.",
+          statusCode: 403,
         });
       }
-      const { data: targetVersion } = await supabase
-        .from("widget_config_versions")
-        .select("config_snapshot")
-        .eq("workspace_id", ctx.workspaceId)
-        .eq("site_id", ctx.siteId)
-        .eq("version_number", parsed.data.versionNumber)
-        .maybeSingle();
-
-      if (!targetVersion) {
+      if (rpcErr?.code === "P0002") {
         throw new AppError({
           code: "NOT_FOUND",
-          message: "Requested widget version was not found.",
+          message: "Widget configuration or requested version was not found.",
           statusCode: 404,
         });
       }
-      snapshotToPublish = targetVersion.config_snapshot;
-    }
-
-    const nextVersion = ((current.published_version as number) ?? 0) + 1;
-
-    await supabase.from("widget_config_versions").insert({
-      workspace_id: ctx.workspaceId,
-      site_id: ctx.siteId,
-      version_number: nextVersion,
-      config_snapshot: snapshotToPublish,
-      published_by: ctx.userId,
-    });
-
-    const { data: updated, error: updateErr } = await supabase
-      .from("widget_configs")
-      .update({
-        draft_config: snapshotToPublish,
-        published_config: snapshotToPublish,
-        published_version: nextVersion,
-        updated_by: ctx.userId,
-      })
-      .eq("workspace_id", ctx.workspaceId)
-      .eq("site_id", ctx.siteId)
-      .select("draft_config, published_config, published_version, updated_at")
-      .single();
-
-    if (updateErr) {
+      if (rpcErr?.code === "22023") {
+        throw new AppError({
+          code: "VALIDATION_ERROR",
+          message: "Invalid widget publish configuration.",
+          statusCode: 400,
+        });
+      }
       throw new AppError({
         code: "INTERNAL_ERROR",
         message: "Failed to publish widget configuration.",
@@ -218,17 +215,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    await writeAuditLog({
-      workspaceId: ctx.workspaceId,
-      ...(ctx.siteId ? { siteId: ctx.siteId } : {}),
-      actorUserId: ctx.userId,
-      action: parsed.data.action === "rollback" ? "widget.rolled_back" : "widget.published",
-      resourceType: "widget_config",
-      metadata: { version: nextVersion },
-      ipAddress: extractClientIp(req),
-    });
-
-    return NextResponse.json(createSuccessResponse(updated, requestId));
+    return NextResponse.json(createSuccessResponse(rpcRows[0], requestId));
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
     return NextResponse.json(safe.body, { status: safe.statusCode });

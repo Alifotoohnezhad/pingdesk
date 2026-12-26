@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await supabase
       .from("departments")
       .select(
-        "id, slug, name, description, emoji, color, greeting_message, is_default, is_enabled, sort_order, department_members ( user_id )",
+        "id, name, description, emoji, color, greeting_message, is_default, is_custom, is_enabled, sort_order, department_members ( user_id )",
       )
       .eq("workspace_id", workspaceId)
       .eq("site_id", siteId)
@@ -95,23 +95,24 @@ export async function POST(req: NextRequest) {
     });
 
     const supabase = await createSupabaseServerClient();
-    const slug = `custom-${Date.now().toString(36)}`;
 
     const { data: dept, error } = await supabase
       .from("departments")
       .insert({
         workspace_id: ctx.workspaceId,
         site_id: ctx.siteId,
-        slug,
         name: parsed.data.name,
         description: parsed.data.description,
         emoji: parsed.data.emoji,
         color: parsed.data.color,
         greeting_message: parsed.data.greetingMessage,
         is_default: false,
+        is_custom: true,
         is_enabled: parsed.data.isEnabled,
       })
-      .select("id, slug, name, description, emoji, color, is_default, is_enabled")
+      .select(
+        "id, name, description, emoji, color, greeting_message, is_default, is_custom, is_enabled",
+      )
       .single();
 
     if (error || !dept) {
@@ -123,7 +124,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (parsed.data.assignedAgentIds && parsed.data.assignedAgentIds.length > 0) {
-      await supabase.from("department_members").insert(
+      const { error: assignErr } = await supabase.from("department_members").insert(
         parsed.data.assignedAgentIds.map((agentId) => ({
           workspace_id: ctx.workspaceId,
           site_id: ctx.siteId,
@@ -131,6 +132,13 @@ export async function POST(req: NextRequest) {
           user_id: agentId,
         })),
       );
+      if (assignErr) {
+        throw new AppError({
+          code: "BAD_REQUEST",
+          message: "One or more assigned agents do not belong to this site.",
+          statusCode: 400,
+        });
+      }
     }
 
     await writeAuditLog({
@@ -196,14 +204,21 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (parsed.data.assignedAgentIds) {
-      await supabase
+      const { error: delErr } = await supabase
         .from("department_members")
         .delete()
         .eq("department_id", parsed.data.departmentId)
         .eq("site_id", ctx.siteId);
+      if (delErr) {
+        throw new AppError({
+          code: "INTERNAL_ERROR",
+          message: "Failed to update department members.",
+          statusCode: 500,
+        });
+      }
 
       if (parsed.data.assignedAgentIds.length > 0) {
-        await supabase.from("department_members").insert(
+        const { error: insErr } = await supabase.from("department_members").insert(
           parsed.data.assignedAgentIds.map((agentId) => ({
             workspace_id: ctx.workspaceId,
             site_id: ctx.siteId,
@@ -211,10 +226,91 @@ export async function PATCH(req: NextRequest) {
             user_id: agentId,
           })),
         );
+        if (insErr) {
+          throw new AppError({
+            code: "BAD_REQUEST",
+            message: "One or more assigned agents do not belong to this site.",
+            statusCode: 400,
+          });
+        }
       }
     }
 
     return NextResponse.json(createSuccessResponse(data, requestId));
+  } catch (error) {
+    const safe = toSafeApiError(error, requestId);
+    return NextResponse.json(safe.body, { status: safe.statusCode });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const requestId = crypto.randomUUID();
+  try {
+    assertMutationCsrf(req);
+    const workspaceId = req.nextUrl.searchParams.get("workspaceId");
+    const siteId = req.nextUrl.searchParams.get("siteId");
+    const departmentId = req.nextUrl.searchParams.get("departmentId");
+
+    if (!workspaceId || !siteId || !departmentId) {
+      throw new AppError({
+        code: "VALIDATION_ERROR",
+        message: "workspaceId, siteId, and departmentId are required.",
+        statusCode: 400,
+      });
+    }
+
+    const ctx = await requireTenantPermission({
+      workspaceId,
+      siteId,
+      permission: "department:manage",
+    });
+
+    const supabase = await createSupabaseServerClient();
+    const { data: deleted, error } = await supabase
+      .from("departments")
+      .delete()
+      .eq("id", departmentId)
+      .eq("workspace_id", ctx.workspaceId)
+      .eq("site_id", ctx.siteId)
+      .eq("is_default", false)
+      .eq("is_custom", true)
+      .select("id")
+      .maybeSingle();
+
+    if (error) {
+      if (error.code === "42501") {
+        throw new AppError({
+          code: "FORBIDDEN",
+          message: "Default departments cannot be deleted.",
+          statusCode: 403,
+        });
+      }
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to delete department.",
+        statusCode: 500,
+      });
+    }
+
+    if (!deleted) {
+      throw new AppError({
+        code: "FORBIDDEN",
+        message: "Department not found or protected as a default department.",
+        statusCode: 403,
+      });
+    }
+
+    await writeAuditLog({
+      workspaceId: ctx.workspaceId,
+      ...(ctx.siteId ? { siteId: ctx.siteId } : {}),
+      actorUserId: ctx.userId,
+      action: "department.deleted",
+      resourceType: "department",
+      resourceId: departmentId,
+      ipAddress: extractClientIp(req),
+    });
+
+    return NextResponse.json(createSuccessResponse({ deleted: true, id: departmentId }, requestId));
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
     return NextResponse.json(safe.body, { status: safe.statusCode });

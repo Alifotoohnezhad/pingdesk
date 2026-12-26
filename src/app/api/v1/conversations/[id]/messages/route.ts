@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { hasSitePermission } from "@/config/permissions";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
 import { assertMutationCsrf, requireTenantPermission } from "@/lib/security/server-auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -31,15 +32,37 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     });
 
     const supabase = await createSupabaseServerClient();
+    const canReadAll = hasSitePermission(
+      ctx.siteRole ?? ctx.workspaceRole,
+      "conversation:read_all",
+    );
+    let convCheck = supabase
+      .from("conversations")
+      .select("id")
+      .eq("id", id)
+      .eq("workspace_id", ctx.workspaceId)
+      .eq("site_id", ctx.siteId);
+    if (!canReadAll) {
+      convCheck = convCheck.eq("assigned_agent_id", ctx.userId);
+    }
+    const { data: accessibleConv } = await convCheck.maybeSingle();
+    if (!accessibleConv) {
+      throw new AppError({
+        code: "NOT_FOUND",
+        message: "Conversation not found.",
+        statusCode: 404,
+      });
+    }
+
     let query = supabase
       .from("messages")
       .select(
-        "id, conversation_id, sender_type, sender_user_id, body, is_internal_note, idempotency_key, delivery_status, created_at, message_attachments ( id, file_name, mime_type, size_bytes, scan_status )",
+        "id, conversation_id, seq_number, sender_type, sender_user_id, content, is_internal_note, idempotency_key, created_at, message_attachments ( id, safe_file_name, detected_mime, byte_size, scan_status )",
       )
       .eq("workspace_id", ctx.workspaceId)
       .eq("site_id", ctx.siteId)
       .eq("conversation_id", id)
-      .order("created_at", { ascending: false })
+      .order("seq_number", { ascending: false })
       .limit(limit + 1);
 
     if (before) {
@@ -104,15 +127,53 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     });
 
     const supabase = await createSupabaseServerClient();
+    const canReadAll = hasSitePermission(
+      ctx.siteRole ?? ctx.workspaceRole,
+      "conversation:read_all",
+    );
+    let convCheck = supabase
+      .from("conversations")
+      .select("id, status")
+      .eq("id", id)
+      .eq("workspace_id", ctx.workspaceId)
+      .eq("site_id", ctx.siteId);
+    if (!canReadAll) {
+      convCheck = convCheck.eq("assigned_agent_id", ctx.userId);
+    }
+    const { data: accessibleConv } = await convCheck.maybeSingle();
+    if (!accessibleConv) {
+      throw new AppError({
+        code: "FORBIDDEN",
+        message: "Access to this conversation is denied.",
+        statusCode: 403,
+      });
+    }
+    if (accessibleConv.status === "ARCHIVED") {
+      throw new AppError({
+        code: "VALIDATION_ERROR",
+        message: "Cannot post messages to an archived conversation.",
+        statusCode: 422,
+      });
+    }
 
-    const { data: existing } = await supabase
+    const { data: existing, error: existingErr } = await supabase
       .from("messages")
       .select(
-        "id, conversation_id, sender_type, sender_user_id, body, is_internal_note, idempotency_key, delivery_status, created_at",
+        "id, conversation_id, seq_number, sender_type, sender_user_id, content, is_internal_note, idempotency_key, created_at",
       )
+      .eq("workspace_id", ctx.workspaceId)
+      .eq("site_id", ctx.siteId)
       .eq("conversation_id", id)
       .eq("idempotency_key", parsed.data.idempotencyKey)
       .maybeSingle();
+
+    if (existingErr) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to check message idempotency.",
+        statusCode: 500,
+      });
+    }
 
     if (existing) {
       return NextResponse.json(
@@ -126,19 +187,36 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         workspace_id: ctx.workspaceId,
         site_id: ctx.siteId,
         conversation_id: id,
-        sender_type: parsed.data.isInternalNote ? "INTERNAL_NOTE" : "AGENT",
+        sender_type: "AGENT",
         sender_user_id: ctx.userId,
-        body: parsed.data.content,
+        content: parsed.data.content,
         is_internal_note: parsed.data.isInternalNote,
         idempotency_key: parsed.data.idempotencyKey,
-        delivery_status: "SENT",
       })
       .select(
-        "id, conversation_id, sender_type, sender_user_id, body, is_internal_note, idempotency_key, delivery_status, created_at",
+        "id, conversation_id, seq_number, sender_type, sender_user_id, content, is_internal_note, idempotency_key, created_at",
       )
       .single();
 
-    if (insertErr || !inserted) {
+    if (insertErr) {
+      // Handle concurrent duplicate submission race on UNIQUE (conversation_id, idempotency_key)
+      if (insertErr.code === "23505") {
+        const { data: raced } = await supabase
+          .from("messages")
+          .select(
+            "id, conversation_id, seq_number, sender_type, sender_user_id, content, is_internal_note, idempotency_key, created_at",
+          )
+          .eq("workspace_id", ctx.workspaceId)
+          .eq("site_id", ctx.siteId)
+          .eq("conversation_id", id)
+          .eq("idempotency_key", parsed.data.idempotencyKey)
+          .maybeSingle();
+        if (raced) {
+          return NextResponse.json(
+            createSuccessResponse({ message: raced, deduplicated: true }, requestId),
+          );
+        }
+      }
       throw new AppError({
         code: "INTERNAL_ERROR",
         message: "Failed to persist message.",
@@ -146,18 +224,16 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       });
     }
 
-    if (!parsed.data.isInternalNote) {
-      await supabase
-        .from("conversations")
-        .update({
-          last_message_at: inserted.created_at,
-          last_message_preview: parsed.data.content.slice(0, 140),
-          unread_count_agent: 0,
-        })
-        .eq("id", id)
-        .eq("site_id", ctx.siteId);
+    if (!inserted) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to persist message.",
+        statusCode: 500,
+      });
     }
 
+    // Conversation last_message_at, last_message_preview, first_response_at, and updated_at
+    // are synchronized atomically inside PostgreSQL by trg_messages_sync_conversation.
     return NextResponse.json(
       createSuccessResponse({ message: inserted, deduplicated: false }, requestId),
       { status: 201 },

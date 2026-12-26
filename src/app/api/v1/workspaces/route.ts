@@ -1,72 +1,15 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
-import { writeAuditLog } from "@/lib/security/audit-log";
 import { normalizeHostname } from "@/lib/security/domain-validator";
-import {
-  assertMutationCsrf,
-  extractClientIp,
-  requireAuthenticatedUser,
-} from "@/lib/security/server-auth";
+import { assertMutationCsrf, requireAuthenticatedUser } from "@/lib/security/server-auth";
 import { generateSiteKey } from "@/lib/security/visitor-token";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createWorkspaceDtoSchema } from "@/lib/validation/schemas";
+import { DEFAULT_WIDGET_CONFIG } from "@/types/database";
 
 export const runtime = "nodejs";
-
-const DEFAULT_DEPARTMENTS = [
-  {
-    slug: "sales",
-    name: "فروش و مشاوره خرید",
-    description: "راهنمایی برای انتخاب پلن، تخفیف‌ها و ثبت سفارش",
-    emoji: "💼",
-    color: "#6366F1",
-    is_default: true,
-    is_enabled: true,
-    sort_order: 1,
-  },
-  {
-    slug: "technical",
-    name: "پشتیبانی فنی و باگ",
-    description: "رفع خطاهای سایت، نصب اسکریپت و مشکلات فنی",
-    emoji: "🛠️",
-    color: "#22D3EE",
-    is_default: true,
-    is_enabled: true,
-    sort_order: 2,
-  },
-  {
-    slug: "billing",
-    name: "امور مالی و فاکتور",
-    description: "پیگیری پرداخت‌ها، استرداد وجه و صدور فاکتور",
-    emoji: "💳",
-    color: "#10B981",
-    is_default: true,
-    is_enabled: true,
-    sort_order: 3,
-  },
-  {
-    slug: "courses",
-    name: "مشاوره دوره‌ها و آموزش",
-    description: "سوالات مربوط به سرفصل‌ها، دسترسی دوره و مدرک",
-    emoji: "🎓",
-    color: "#F59E0B",
-    is_default: true,
-    is_enabled: false,
-    sort_order: 4,
-  },
-  {
-    slug: "general",
-    name: "پشتیبانی عمومی",
-    description: "سایر سوالات، پیشنهادات و همکاری تجاری",
-    emoji: "💬",
-    color: "#A855F7",
-    is_default: true,
-    is_enabled: true,
-    sort_order: 5,
-  },
-] as const;
 
 export async function GET() {
   const requestId = crypto.randomUUID();
@@ -77,7 +20,7 @@ export async function GET() {
     const { data, error } = await supabase
       .from("workspace_members")
       .select(
-        "role, status, workspaces ( id, name, slug, created_at, sites ( id, name, site_key, created_at ) )",
+        "role, status, workspaces ( id, name, slug, status, created_at, sites ( id, name, site_key, status, created_at ) )",
       )
       .eq("user_id", user.userId)
       .eq("status", "ACTIVE");
@@ -90,7 +33,9 @@ export async function GET() {
       });
     }
 
-    return NextResponse.json(createSuccessResponse(data ?? [], requestId));
+    return NextResponse.json(createSuccessResponse(data ?? [], requestId), {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
     return NextResponse.json(safe.body, { status: safe.statusCode });
@@ -112,96 +57,83 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const admin = createSupabaseAdminClient();
-    const { data: workspace, error: wsErr } = await admin
-      .from("workspaces")
-      .insert({
-        name: parsed.data.name,
-        slug: parsed.data.slug,
-        owner_user_id: user.userId,
-      })
-      .select("id, name, slug")
-      .single();
-
-    if (wsErr || !workspace) {
+    const normalizedHost = parsed.data.initialDomain
+      ? normalizeHostname(parsed.data.initialDomain)
+      : null;
+    if (parsed.data.initialDomain && !normalizedHost) {
       throw new AppError({
-        code: "CONFLICT",
-        message: "Workspace slug is already in use.",
-        statusCode: 409,
+        code: "VALIDATION_ERROR",
+        message: "Invalid initial domain hostname.",
+        statusCode: 400,
       });
     }
 
-    await admin.from("workspace_members").insert({
-      workspace_id: workspace.id,
-      user_id: user.userId,
-      role: "OWNER",
-      status: "ACTIVE",
-    });
-
-    await admin.from("workspace_subscriptions").insert({
-      workspace_id: workspace.id,
-      plan_code: "FREE",
-      status: "ACTIVE",
-    });
-
+    // M-1: Single atomic PostgreSQL transaction creates workspace, ownership, subscription,
+    // initial site, site membership, optional domain, starter departments, widget_configs,
+    // immutable widget_config_versions (v1), and audit logs.
+    const admin = createSupabaseAdminClient();
     const siteKey = generateSiteKey("live");
-    const { data: site } = await admin
-      .from("sites")
-      .insert({
-        workspace_id: workspace.id,
-        name: parsed.data.initialSiteName ?? `${parsed.data.name} Main Site`,
-        site_key: siteKey,
-      })
-      .select("id, name, site_key")
-      .single();
 
-    if (site) {
-      await admin.from("site_members").insert({
-        workspace_id: workspace.id,
-        site_id: site.id,
-        user_id: user.userId,
-        role: "OWNER",
-        status: "ACTIVE",
-      });
+    const { data: rows, error } = await admin.rpc("create_workspace_atomic", {
+      p_owner_user_id: user.userId,
+      p_name: parsed.data.name,
+      p_slug: parsed.data.slug,
+      p_initial_site_name: parsed.data.initialSiteName ?? `${parsed.data.name} Main Site`,
+      p_initial_site_key: siteKey,
+      p_initial_domain: normalizedHost,
+      p_default_widget_config: DEFAULT_WIDGET_CONFIG,
+      p_enabled_dept_keys: parsed.data.enabledDeptKeys ?? [
+        "sales",
+        "technical",
+        "billing",
+        "general",
+      ],
+    });
 
-      const normalizedHost = parsed.data.initialDomain
-        ? normalizeHostname(parsed.data.initialDomain)
-        : null;
-      if (normalizedHost) {
-        await admin.from("site_domains").insert({
-          workspace_id: workspace.id,
-          site_id: site.id,
-          hostname: normalizedHost,
-          allow_subdomains: false,
+    if (error || !Array.isArray(rows) || rows.length === 0) {
+      if (error?.code === "23505") {
+        throw new AppError({
+          code: "CONFLICT",
+          message: "Workspace slug is already in use.",
+          statusCode: 409,
         });
       }
-
-      await admin.from("departments").insert(
-        DEFAULT_DEPARTMENTS.map((d) => ({
-          workspace_id: workspace.id,
-          site_id: site.id,
-          ...d,
-        })),
-      );
-
-      await admin.from("widget_configs").insert({
-        workspace_id: workspace.id,
-        site_id: site.id,
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to initialize workspace atomically.",
+        statusCode: 500,
       });
     }
 
-    await writeAuditLog({
-      workspaceId: workspace.id as string,
-      actorUserId: user.userId,
-      action: "workspace.created",
-      resourceType: "workspace",
-      resourceId: workspace.id as string,
-      ipAddress: extractClientIp(req),
-    });
+    const row = rows[0] as {
+      workspace_id: string;
+      workspace_name: string;
+      workspace_slug: string;
+      site_id: string;
+      site_name: string;
+      site_key: string;
+      site_status: string;
+    };
 
-    return NextResponse.json(createSuccessResponse({ workspace, site }, requestId), {
-      status: 201,
-    });
+    return NextResponse.json(
+      createSuccessResponse(
+        {
+          workspace: {
+            id: row.workspace_id,
+            name: row.workspace_name,
+            slug: row.workspace_slug,
+          },
+          site: {
+            id: row.site_id,
+            name: row.site_name,
+            site_key: row.site_key,
+            status: row.site_status,
+          },
+        },
+        requestId,
+      ),
+      { status: 201 },
+    );
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
     return NextResponse.json(safe.body, { status: safe.statusCode });

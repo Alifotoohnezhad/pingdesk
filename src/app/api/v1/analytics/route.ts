@@ -19,21 +19,42 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const ctx = await requireTenantPermission({
-      workspaceId,
-      siteId,
-      permission: "analytics:read",
+    // Permit both site-wide analytics:read (OWNER/ADMIN/SUPERVISOR/VIEWER)
+    // and self-scoped analytics:read_self (AGENT); database RPC enforces exact scope.
+    let ctx;
+    try {
+      ctx = await requireTenantPermission({
+        workspaceId,
+        siteId,
+        permission: "analytics:read",
+      });
+    } catch (err) {
+      if (err instanceof AppError && err.statusCode === 403) {
+        ctx = await requireTenantPermission({
+          workspaceId,
+          siteId,
+          permission: "analytics:read_self",
+        });
+      } else {
+        throw err;
+      }
+    }
+
+    const resolvedSiteId = ctx.siteId ?? siteId;
+    const supabase = await createSupabaseServerClient();
+    const { data: rpcRows, error } = await supabase.rpc("get_site_analytics_summary", {
+      p_workspace_id: ctx.workspaceId,
+      p_site_id: resolvedSiteId,
     });
 
-    const supabase = await createSupabaseServerClient();
-    const { data: conversations, error } = await supabase
-      .from("conversations")
-      .select("id, status, priority, department_id, created_at, first_response_at, resolved_at")
-      .eq("workspace_id", ctx.workspaceId)
-      .eq("site_id", ctx.siteId)
-      .limit(1000);
-
-    if (error) {
+    if (error || !Array.isArray(rpcRows) || rpcRows.length === 0) {
+      if (error?.code === "42501") {
+        throw new AppError({
+          code: "FORBIDDEN",
+          message: "Active site membership is required to view analytics.",
+          statusCode: 403,
+        });
+      }
       throw new AppError({
         code: "INTERNAL_ERROR",
         message: "Failed to query analytics.",
@@ -41,54 +62,33 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const rows = conversations ?? [];
-    const total = rows.length;
-    const open = rows.filter((r) => r.status === "OPEN").length;
-    const pending = rows.filter((r) => r.status === "PENDING").length;
-    const resolved = rows.filter((r) => r.status === "RESOLVED").length;
-
-    const frtSecondsList: number[] = [];
-    for (const r of rows) {
-      if (r.first_response_at && r.created_at) {
-        const diff =
-          (new Date(r.first_response_at as string).getTime() -
-            new Date(r.created_at as string).getTime()) /
-          1000;
-        if (diff >= 0) frtSecondsList.push(diff);
-      }
-    }
-
-    const avgFirstResponseSeconds =
-      frtSecondsList.length > 0
-        ? Math.round(frtSecondsList.reduce((acc, v) => acc + v, 0) / frtSecondsList.length)
-        : 0;
-
-    const { data: csatRows } = await supabase
-      .from("csat_responses")
-      .select("rating")
-      .eq("workspace_id", ctx.workspaceId)
-      .eq("site_id", ctx.siteId)
-      .limit(500);
-
-    const ratings = (csatRows ?? []).map((r) => Number(r.rating));
-    const avgCsat =
-      ratings.length > 0
-        ? Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2))
-        : null;
+    const row = rpcRows[0] as {
+      total_conversations: number | string;
+      open_conversations: number | string;
+      pending_conversations: number | string;
+      resolved_conversations: number | string;
+      avg_first_response_seconds: number | string;
+      avg_csat: number | string | null;
+      csat_count: number | string;
+      scope: "SITE" | "SELF";
+    };
 
     return NextResponse.json(
       createSuccessResponse(
         {
-          totalConversations: total,
-          openConversations: open,
-          pendingConversations: pending,
-          resolvedConversations: resolved,
-          avgFirstResponseSeconds,
-          avgCsat,
-          csatCount: ratings.length,
+          totalConversations: Number(row.total_conversations ?? 0),
+          openConversations: Number(row.open_conversations ?? 0),
+          pendingConversations: Number(row.pending_conversations ?? 0),
+          resolvedConversations: Number(row.resolved_conversations ?? 0),
+          avgFirstResponseSeconds: Number(row.avg_first_response_seconds ?? 0),
+          avgCsat:
+            row.avg_csat !== null && row.avg_csat !== undefined ? Number(row.avg_csat) : null,
+          csatCount: Number(row.csat_count ?? 0),
+          scope: row.scope,
         },
         requestId,
       ),
+      { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
     const safe = toSafeApiError(error, requestId);

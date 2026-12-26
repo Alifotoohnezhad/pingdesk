@@ -69,6 +69,10 @@ export const createWorkspaceDtoSchema = z
       .max(64),
     initialSiteName: z.string().trim().min(2).max(100).optional(),
     initialDomain: z.string().trim().max(253).optional(),
+    enabledDeptKeys: z
+      .array(z.enum(["sales", "technical", "billing", "courses", "general"]))
+      .max(5)
+      .optional(),
   })
   .strict();
 
