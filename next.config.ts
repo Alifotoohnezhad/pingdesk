@@ -31,19 +31,6 @@ const dashboardCsp = [
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
 ].join("; ");
 
-const widgetDocumentBaselineCsp = [
-  "default-src 'self'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' https://fonts.gstatic.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
-  "connect-src 'self'",
-].join("; ");
-
 const commonSecurityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -76,18 +63,20 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // Embeddable widget document root & sub-routes (baseline CSP; dynamic frame-ancestors in Phase 5)
+        // Embeddable widget document root & sub-routes:
+        // Content-Security-Policy (with per-site dynamic frame-ancestors from site_domains)
+        // is attached exclusively in src/proxy.ts so static headers never override it.
         source: "/widget",
         headers: [
           ...commonSecurityHeaders,
-          { key: "Content-Security-Policy", value: widgetDocumentBaselineCsp },
+          { key: "Cache-Control", value: "private, no-store, max-age=0" },
         ],
       },
       {
         source: "/widget/:path*",
         headers: [
           ...commonSecurityHeaders,
-          { key: "Content-Security-Policy", value: widgetDocumentBaselineCsp },
+          { key: "Cache-Control", value: "private, no-store, max-age=0" },
         ],
       },
       {

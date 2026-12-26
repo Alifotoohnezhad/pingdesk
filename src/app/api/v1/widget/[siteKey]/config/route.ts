@@ -1,14 +1,44 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
+import { enforceRateLimit } from "@/lib/rate-limit/distributed-limiter";
+import { RATE_LIMIT_POLICIES } from "@/lib/rate-limit/rate-limiter";
 import { isOriginAllowedForSite } from "@/lib/security/domain-validator";
+import { extractClientIp } from "@/lib/security/server-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
+const ORIGIN_SAFE_HEADERS = {
+  "Cache-Control": "private, no-store, max-age=0",
+  Vary: "Origin, Referer",
+} as const;
+
 export async function GET(req: NextRequest, context: { params: Promise<{ siteKey: string }> }) {
   const requestId = crypto.randomUUID();
   try {
+    const ip = extractClientIp(req);
+    const rl = await enforceRateLimit(RATE_LIMIT_POLICIES.WIDGET_CONFIG_IP, ip);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        toSafeApiError(
+          new AppError({
+            code: "RATE_LIMITED",
+            message: "Too many widget configuration requests.",
+            statusCode: 429,
+          }),
+          requestId,
+        ).body,
+        {
+          status: 429,
+          headers: {
+            ...ORIGIN_SAFE_HEADERS,
+            "Retry-After": String(rl.retryAfterSeconds),
+          },
+        },
+      );
+    }
+
     const { siteKey } = await context.params;
     if (!siteKey || !/^pk_(live|test)_[a-zA-Z0-9_-]{8,64}$/.test(siteKey)) {
       throw new AppError({
@@ -21,12 +51,15 @@ export async function GET(req: NextRequest, context: { params: Promise<{ siteKey
     const admin = createSupabaseAdminClient();
     const { data: site } = await admin
       .from("sites")
-      .select("id, workspace_id, name, is_active, site_domains ( hostname, allow_subdomains )")
+      .select(
+        "id, workspace_id, name, status, workspaces!inner ( status ), site_domains ( hostname, allow_subdomains )",
+      )
       .eq("site_key", siteKey)
-      .eq("is_active", true)
+      .eq("status", "ACTIVE")
       .maybeSingle();
 
-    if (!site) {
+    const wsStatus = (site?.workspaces as { status?: string } | null)?.status;
+    if (!site || wsStatus !== "ACTIVE") {
       throw new AppError({
         code: "NOT_FOUND",
         message: "Widget site not found or inactive.",
@@ -67,7 +100,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ siteKey
 
     const { data: departments } = await admin
       .from("departments")
-      .select("id, slug, name, description, emoji, color, greeting_message")
+      .select("id, name, description, emoji, color, greeting_message")
       .eq("site_id", site.id)
       .eq("is_enabled", true)
       .order("sort_order", { ascending: true });
@@ -76,20 +109,21 @@ export async function GET(req: NextRequest, context: { params: Promise<{ siteKey
       createSuccessResponse(
         {
           siteName: site.name,
-          version: widgetConfig?.published_version ?? 1,
+          version: widgetConfig?.published_version ?? 0,
           config: widgetConfig?.published_config ?? null,
           departments: departments ?? [],
         },
         requestId,
       ),
       {
-        headers: {
-          "Cache-Control": "public, max-age=30, stale-while-revalidate=60",
-        },
+        headers: ORIGIN_SAFE_HEADERS,
       },
     );
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
-    return NextResponse.json(safe.body, { status: safe.statusCode });
+    return NextResponse.json(safe.body, {
+      status: safe.statusCode,
+      headers: ORIGIN_SAFE_HEADERS,
+    });
   }
 }
