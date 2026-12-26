@@ -6,7 +6,7 @@ import { logEvent } from "@/lib/logging/logger";
 export interface SendOtpEmailParams {
   readonly to: string;
   readonly otpCode: string;
-  readonly purpose: "LOGIN_OTP" | "PASSWORD_RECOVERY";
+  readonly purpose: "LOGIN_OTP" | "PASSWORD_RECOVERY" | "SIGNUP_VERIFY";
   readonly locale?: "fa" | "en";
 }
 
@@ -23,18 +23,26 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<{ sent: 
       ? isFa
         ? "کد تایید ورود به PingDesk"
         : "Your PingDesk Verification Code"
-      : isFa
-        ? "کد بازیابی رمز عبور PingDesk"
-        : "Your PingDesk Password Recovery Code";
+      : params.purpose === "SIGNUP_VERIFY"
+        ? isFa
+          ? "کد تایید ایمیل ثبت‌نام PingDesk"
+          : "Verify Your PingDesk Email Address"
+        : isFa
+          ? "کد بازیابی رمز عبور PingDesk"
+          : "Your PingDesk Password Recovery Code";
 
   const heading =
     params.purpose === "LOGIN_OTP"
       ? isFa
         ? "کد تایید ۶ رقمی ورود شما"
         : "Your 6-Digit Sign-In Code"
-      : isFa
-        ? "کد بازیابی رمز عبور"
-        : "Password Recovery Code";
+      : params.purpose === "SIGNUP_VERIFY"
+        ? isFa
+          ? "تایید مالکیت ایمیل ثبت‌نام"
+          : "Verify Your Email Address"
+        : isFa
+          ? "کد بازیابی رمز عبور"
+          : "Password Recovery Code";
 
   const subtitle = isFa
     ? "این کد یک‌بارمصرف است و تا ۵ دقیقه آینده اعتبار دارد. اگر شما این درخواست را ثبت نکرده‌اید، این ایمیل را نادیده بگیرید."

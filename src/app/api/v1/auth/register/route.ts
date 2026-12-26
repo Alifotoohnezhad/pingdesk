@@ -5,7 +5,7 @@ import { enforceRateLimit } from "@/lib/rate-limit/distributed-limiter";
 import { RATE_LIMIT_POLICIES } from "@/lib/rate-limit/rate-limiter";
 import { assertMutationCsrf, extractClientIp } from "@/lib/security/server-auth";
 import { registerDtoSchema } from "@/lib/validation/schemas";
-import { registerUser } from "@/services/auth/otp-auth-service";
+import { OTP_CHALLENGE_COOKIE, registerUser } from "@/services/auth/otp-auth-service";
 
 export const runtime = "nodejs";
 
@@ -17,11 +17,17 @@ export async function POST(req: NextRequest) {
 
     const rl = await enforceRateLimit(RATE_LIMIT_POLICIES.AUTH_REGISTER_IP, ip);
     if (!rl.allowed) {
-      throw new AppError({
-        code: "RATE_LIMITED",
-        message: "Too many registration attempts. Please try again later.",
-        statusCode: 429,
-      });
+      return NextResponse.json(
+        toSafeApiError(
+          new AppError({
+            code: "RATE_LIMITED",
+            message: "Too many registration attempts. Please try again later.",
+            statusCode: 429,
+          }),
+          requestId,
+        ).body,
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } },
+      );
     }
 
     const parsed = registerDtoSchema.safeParse(await req.json());
@@ -33,7 +39,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    await registerUser({
+    const result = await registerUser({
       fullName: parsed.data.fullName,
       email: parsed.data.email,
       password: parsed.data.password,
@@ -41,10 +47,27 @@ export async function POST(req: NextRequest) {
       ipAddress: ip,
     });
 
-    return NextResponse.json(
-      createSuccessResponse({ registered: true, nextStep: "/login" }, requestId),
+    const res = NextResponse.json(
+      createSuccessResponse(
+        {
+          registered: true,
+          status: "EMAIL_VERIFICATION_PENDING",
+          maskedEmail: result.maskedEmail,
+          nextStep: "/verify-otp?mode=signup",
+        },
+        requestId,
+      ),
       { status: 201 },
     );
+
+    res.cookies.set(OTP_CHALLENGE_COOKIE, result.challengeId, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 300,
+    });
+    return res;
   } catch (err) {
     const safe = toSafeApiError(err, requestId);
     return NextResponse.json(safe.body, { status: safe.statusCode });

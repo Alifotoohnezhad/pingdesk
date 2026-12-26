@@ -129,6 +129,7 @@ export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }
       });
       const data = (await res.json()) as {
         success?: boolean;
+        data?: { maskedEmail?: string; nextStep?: string };
         error?: { message?: string };
       };
       if (!res.ok || !data.success) {
@@ -140,16 +141,17 @@ export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }
       }
 
       pushToast({
-        title: t("حساب کاربری با موفقیت ایجاد شد", "Account created successfully"),
-        description: t(
-          "اکنون وارد شوید تا کد تأیید ۶ رقمی به ایمیل شما ارسال شود.",
-          "Sign in now to receive your 6-digit verification code.",
-        ),
+        title: t("کد تایید ایمیل ۶ رقمی ارسال شد", "6-digit email verification code sent"),
+        description:
+          data.data?.maskedEmail ??
+          t(
+            "برای فعال‌سازی حساب، کد ارسال‌شده به ایمیل خود را وارد کنید.",
+            "Enter the 6-digit code sent to your inbox to confirm email ownership.",
+          ),
         variant: "success",
       });
-      setLoginEmail(regEmail.trim());
-      setLoginPassword("");
-      switchMode("login");
+      const masked = encodeURIComponent(data.data?.maskedEmail ?? "");
+      router.push(`/verify-otp?mode=signup${masked ? `&email=${masked}` : ""}`);
     } catch {
       setRegError(t("خطا در ارتباط با سرور.", "Server connection error."));
     } finally {

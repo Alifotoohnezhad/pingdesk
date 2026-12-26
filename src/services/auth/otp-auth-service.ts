@@ -2,6 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { getServerEnv } from "@/config/env.server";
 import { AppError } from "@/lib/errors/app-error";
+import { logEvent } from "@/lib/logging/logger";
 import { sendOtpEmail } from "@/lib/notifications/email-service";
 import { writeAuditLog } from "@/lib/security/audit-log";
 import { computeOtpHmac, generateSixDigitOtp } from "@/lib/security/otp-crypto";
@@ -18,24 +19,93 @@ export function maskEmail(email: string): string {
   return `${local.slice(0, 2)}***@${domain}`;
 }
 
+/**
+ * Revokes ALL active Supabase Auth sessions & refresh tokens globally for a user
+ * using the official @supabase/auth-js v2 `admin.signOut(jwt, "global")` contract:
+ * 1. Generates a server-only magiclink token_hash via Admin API.
+ * 2. Exchanges it on an ephemeral non-persisting auth client (never sets browser cookies)
+ *    to obtain a valid user JWT access_token.
+ * 3. Calls `admin.auth.admin.signOut(accessToken, "global")` and verifies `{ error }`.
+ */
+export async function revokeAllUserSessionsGlobal(params: {
+  admin: ReturnType<typeof createSupabaseAdminClient>;
+  email: string;
+  userId: string;
+}): Promise<void> {
+  const { data: linkData, error: linkErr } = await params.admin.auth.admin.generateLink({
+    type: "magiclink",
+    email: params.email,
+  });
+
+  if (linkErr || !linkData?.properties?.hashed_token) {
+    logEvent("error", "auth.global_revoke_link_failed", { userId: params.userId });
+    throw new AppError({
+      code: "INTERNAL_ERROR",
+      message: "Password updated, but failed to revoke existing sessions.",
+      statusCode: 500,
+    });
+  }
+
+  const ephemeral = createEphemeralAuthClient();
+  const { data: verifyData, error: verifyErr } = await ephemeral.auth.verifyOtp({
+    token_hash: linkData.properties.hashed_token,
+    type: "magiclink",
+  });
+
+  const accessToken = verifyData?.session?.access_token;
+  if (verifyErr || !accessToken) {
+    logEvent("error", "auth.global_revoke_jwt_exchange_failed", { userId: params.userId });
+    throw new AppError({
+      code: "INTERNAL_ERROR",
+      message: "Password updated, but failed to revoke existing sessions.",
+      statusCode: 500,
+    });
+  }
+
+  const { error: signOutErr } = await params.admin.auth.admin.signOut(accessToken, "global");
+  if (signOutErr) {
+    logEvent("error", "auth.global_revoke_signout_failed", { userId: params.userId });
+    throw new AppError({
+      code: "INTERNAL_ERROR",
+      message: "Password updated, but failed to revoke existing sessions.",
+      statusCode: 500,
+    });
+  }
+}
+
+/**
+ * Registers a new user WITHOUT auto-confirming their email (`email_confirm: false`).
+ * Issues a single-use 6-digit HMAC-SHA256 `SIGNUP_VERIFY` OTP challenge so email
+ * ownership MUST be proven before the account becomes confirmed and usable (M-2).
+ */
 export async function registerUser(params: {
   fullName: string;
   email: string;
   password: string;
   locale: "fa" | "en";
   ipAddress: string;
-}): Promise<{ userId: string }> {
+}): Promise<{ userId: string; challengeId: string; maskedEmail: string }> {
+  const env = getServerEnv();
+  if (!env.OTP_HMAC_SECRET) {
+    throw new AppError({
+      code: "INTERNAL_ERROR",
+      message: "OTP security configuration missing.",
+      statusCode: 500,
+    });
+  }
+
   const normalizedEmail = params.email.trim().toLowerCase();
   const admin = createSupabaseAdminClient();
 
   const { data, error } = await admin.auth.admin.createUser({
     email: normalizedEmail,
     password: params.password,
-    email_confirm: true,
+    email_confirm: false,
     user_metadata: { full_name: params.fullName, locale: params.locale },
   });
 
   if (error || !data.user) {
+    // Prevent email squatting & account enumeration: never reveal if email is already registered
     throw new AppError({
       code: "BAD_REQUEST",
       message: "Unable to complete registration with the provided details.",
@@ -43,23 +113,74 @@ export async function registerUser(params: {
     });
   }
 
-  await admin.from("profiles").upsert({
-    id: data.user.id,
+  const userId = data.user.id;
+  const { error: profileErr } = await admin.from("profiles").upsert({
+    id: userId,
     email: normalizedEmail,
     full_name: params.fullName,
     locale: params.locale,
     theme: "dark",
   });
+  if (profileErr) {
+    throw new AppError({
+      code: "INTERNAL_ERROR",
+      message: "Failed to initialize user profile.",
+      statusCode: 500,
+    });
+  }
+
+  await admin
+    .from("auth_otp_challenges")
+    .update({ invalidated_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("purpose", "SIGNUP_VERIFY")
+    .is("consumed_at", null)
+    .is("invalidated_at", null);
+
+  const challengeId = crypto.randomUUID();
+  const otpCode = generateSixDigitOtp();
+  const otpHmac = computeOtpHmac({
+    secret: env.OTP_HMAC_SECRET,
+    challengeId,
+    email: normalizedEmail,
+    code: otpCode,
+  });
+
+  const { error: insertErr } = await admin.from("auth_otp_challenges").insert({
+    id: challengeId,
+    user_id: userId,
+    email: normalizedEmail,
+    purpose: "SIGNUP_VERIFY",
+    otp_hmac: otpHmac,
+    max_attempts: 5,
+    expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString(),
+    created_ip: params.ipAddress,
+  });
+
+  if (insertErr) {
+    throw new AppError({
+      code: "INTERNAL_ERROR",
+      message: "Failed to create email verification challenge.",
+      statusCode: 500,
+    });
+  }
+
+  await sendOtpEmail({
+    to: normalizedEmail,
+    otpCode,
+    purpose: "SIGNUP_VERIFY",
+    locale: params.locale,
+  });
 
   await writeAuditLog({
-    actorUserId: data.user.id,
-    action: "auth.register",
+    actorUserId: userId,
+    action: "auth.register_pending_verification",
     resourceType: "user",
-    resourceId: data.user.id,
+    resourceId: userId,
     ipAddress: params.ipAddress,
   });
 
-  return { userId: data.user.id };
+  return { userId, challengeId, maskedEmail: maskEmail(normalizedEmail) };
 }
 
 /**
@@ -155,14 +276,17 @@ export async function startLoginWithOtp(params: {
 }
 
 /**
- * Step 2 of Login: Consumes OTP atomically in PostgreSQL RPC and ONLY THEN establishes
- * the official @supabase/ssr authenticated session.
+ * Step 2 of Login or Signup Verification:
+ * Consumes LOGIN_OTP or SIGNUP_VERIFY atomically in PostgreSQL RPC.
+ * - For SIGNUP_VERIFY: confirms `email_confirm: true` ONLY after atomic OTP verification succeeds,
+ *   then establishes the official @supabase/ssr authenticated session.
+ * - For LOGIN_OTP: establishes the official @supabase/ssr authenticated session.
  */
 export async function verifyLoginOtp(params: {
   challengeId: string;
   code: string;
   ipAddress: string;
-}): Promise<{ userId: string }> {
+}): Promise<{ userId: string; purpose: "LOGIN_OTP" | "SIGNUP_VERIFY" }> {
   const env = getServerEnv();
   if (!env.OTP_HMAC_SECRET) {
     throw new AppError({
@@ -177,7 +301,7 @@ export async function verifyLoginOtp(params: {
     .from("auth_otp_challenges")
     .select("id, email, purpose")
     .eq("id", params.challengeId)
-    .eq("purpose", "LOGIN_OTP")
+    .in("purpose", ["LOGIN_OTP", "SIGNUP_VERIFY"])
     .maybeSingle();
 
   if (!challengeRow) {
@@ -187,6 +311,8 @@ export async function verifyLoginOtp(params: {
       statusCode: 401,
     });
   }
+
+  const purpose = challengeRow.purpose as "LOGIN_OTP" | "SIGNUP_VERIFY";
 
   const expectedHmac = computeOtpHmac({
     secret: env.OTP_HMAC_SECRET,
@@ -220,7 +346,7 @@ export async function verifyLoginOtp(params: {
       action: "auth.otp_failed",
       resourceType: "auth_otp_challenge",
       resourceId: params.challengeId,
-      metadata: { outcome: outcome.outcome, attemptsUsed: outcome.attempts_used },
+      metadata: { purpose, outcome: outcome.outcome, attemptsUsed: outcome.attempts_used },
       ipAddress: params.ipAddress,
     });
     throw new AppError({
@@ -230,6 +356,26 @@ export async function verifyLoginOtp(params: {
           ? "Too many invalid attempts. Please sign in again."
           : "Invalid or expired verification code.",
       statusCode: outcome.outcome === "LOCKED" ? 429 : 401,
+    });
+  }
+
+  if (purpose === "SIGNUP_VERIFY") {
+    const { error: confirmErr } = await admin.auth.admin.updateUserById(outcome.user_id, {
+      email_confirm: true,
+    });
+    if (confirmErr) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Unable to confirm verified email address.",
+        statusCode: 500,
+      });
+    }
+    await writeAuditLog({
+      actorUserId: outcome.user_id,
+      action: "auth.email_verified",
+      resourceType: "user",
+      resourceId: outcome.user_id,
+      ipAddress: params.ipAddress,
     });
   }
 
@@ -263,13 +409,13 @@ export async function verifyLoginOtp(params: {
 
   await writeAuditLog({
     actorUserId: outcome.user_id,
-    action: "auth.login_verified",
+    action: purpose === "SIGNUP_VERIFY" ? "auth.signup_verified" : "auth.login_verified",
     resourceType: "user",
     resourceId: outcome.user_id,
     ipAddress: params.ipAddress,
   });
 
-  return { userId: outcome.user_id };
+  return { userId: outcome.user_id, purpose };
 }
 
 /**
@@ -293,6 +439,21 @@ export async function startPasswordRecovery(params: {
 
   if (!profile) {
     // Do NOT reveal account non-existence
+    return { challengeId: null };
+  }
+
+  // Only recover accounts whose authoritative Supabase Auth email is verified & matches profile
+  const { data: authUserResult, error: authUserErr } = await admin.auth.admin.getUserById(
+    profile.id as string,
+  );
+  const authoritativeEmail = authUserResult?.user?.email?.trim().toLowerCase();
+  const isConfirmed = Boolean(authUserResult?.user?.email_confirmed_at);
+  if (
+    authUserErr ||
+    !authoritativeEmail ||
+    authoritativeEmail !== normalizedEmail ||
+    !isConfirmed
+  ) {
     return { challengeId: null };
   }
 
@@ -371,21 +532,29 @@ export async function completePasswordRecovery(params: {
     code: params.code,
   });
 
-  const { data: rpcRows } = await admin.rpc("consume_otp_challenge_atomic", {
+  const { data: rpcRows, error: rpcErr } = await admin.rpc("consume_otp_challenge_atomic", {
     p_challenge_id: challengeRow.id,
     p_expected_hmac: expectedHmac,
   });
 
-  const outcome = (Array.isArray(rpcRows) ? rpcRows[0] : null) as {
+  if (rpcErr || !Array.isArray(rpcRows) || rpcRows.length === 0) {
+    throw new AppError({
+      code: "INTERNAL_ERROR",
+      message: "Recovery verification failed.",
+      statusCode: 500,
+    });
+  }
+
+  const outcome = rpcRows[0] as {
     outcome: string;
     user_id: string | null;
-  } | null;
+  };
 
-  if (!outcome || outcome.outcome !== "VERIFIED" || !outcome.user_id) {
+  if (outcome.outcome !== "VERIFIED" || !outcome.user_id) {
     throw new AppError({
-      code: "UNAUTHORIZED",
+      code: outcome.outcome === "LOCKED" ? "RATE_LIMITED" : "UNAUTHORIZED",
       message: "Invalid or expired recovery code.",
-      statusCode: 401,
+      statusCode: outcome.outcome === "LOCKED" ? 429 : 401,
     });
   }
 
@@ -401,8 +570,12 @@ export async function completePasswordRecovery(params: {
     });
   }
 
-  // Revoke all existing sessions globally after password reset
-  await admin.auth.admin.signOut(outcome.user_id, "global");
+  // H-1: Revoke ALL active sessions & refresh tokens globally via verified JWT + admin.signOut
+  await revokeAllUserSessionsGlobal({
+    admin,
+    email: challengeRow.email as string,
+    userId: outcome.user_id,
+  });
 
   await writeAuditLog({
     actorUserId: outcome.user_id,
@@ -414,7 +587,8 @@ export async function completePasswordRecovery(params: {
 }
 
 /**
- * Resends a fresh 6-digit Login OTP while atomically invalidating the previous challenge.
+ * Resends a fresh 6-digit OTP (for LOGIN_OTP or SIGNUP_VERIFY) while atomically
+ * invalidating the previous challenge.
  */
 export async function resendLoginOtp(params: {
   previousChallengeId: string;
@@ -435,7 +609,7 @@ export async function resendLoginOtp(params: {
     .from("auth_otp_challenges")
     .select("id, user_id, email, purpose, consumed_at")
     .eq("id", params.previousChallengeId)
-    .eq("purpose", "LOGIN_OTP")
+    .in("purpose", ["LOGIN_OTP", "SIGNUP_VERIFY"])
     .is("consumed_at", null)
     .maybeSingle();
 
@@ -449,13 +623,14 @@ export async function resendLoginOtp(params: {
 
   const userId = prev.user_id as string;
   const normalizedEmail = (prev.email as string).toLowerCase();
+  const purpose = prev.purpose as "LOGIN_OTP" | "SIGNUP_VERIFY";
 
-  // Invalidate previous active login OTPs
+  // Invalidate previous active OTPs for the same purpose
   await admin
     .from("auth_otp_challenges")
     .update({ invalidated_at: new Date().toISOString() })
     .eq("user_id", userId)
-    .eq("purpose", "LOGIN_OTP")
+    .eq("purpose", purpose)
     .is("consumed_at", null)
     .is("invalidated_at", null);
 
@@ -472,7 +647,7 @@ export async function resendLoginOtp(params: {
     id: challengeId,
     user_id: userId,
     email: normalizedEmail,
-    purpose: "LOGIN_OTP",
+    purpose,
     otp_hmac: otpHmac,
     max_attempts: 5,
     expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString(),
@@ -490,7 +665,7 @@ export async function resendLoginOtp(params: {
   await sendOtpEmail({
     to: normalizedEmail,
     otpCode,
-    purpose: "LOGIN_OTP",
+    purpose,
     locale: params.locale,
   });
 

@@ -25,9 +25,16 @@ export const RATE_LIMIT_POLICIES = {
   OTP_SEND_ACCOUNT: { scope: "otp:send:account", limit: 5, windowSeconds: 3600 },
   OTP_VERIFY_CHALLENGE: { scope: "otp:verify:challenge", limit: 5, windowSeconds: 300 },
   PASSWORD_RECOVERY_IP: { scope: "auth:recovery:ip", limit: 10, windowSeconds: 3600 },
+  PASSWORD_RECOVERY_VERIFY_IP: { scope: "auth:recovery:verify:ip", limit: 10, windowSeconds: 900 },
+  PASSWORD_RECOVERY_VERIFY_CHALLENGE: {
+    scope: "auth:recovery:verify:challenge",
+    limit: 5,
+    windowSeconds: 300,
+  },
   WIDGET_CONFIG_IP: { scope: "widget:config:ip", limit: 120, windowSeconds: 60 },
   WIDGET_CONVERSATION_VISITOR: { scope: "widget:conv:visitor", limit: 10, windowSeconds: 3600 },
   WIDGET_MESSAGE_VISITOR: { scope: "widget:msg:visitor", limit: 30, windowSeconds: 60 },
+  WIDGET_STREAM_IP: { scope: "widget:stream:ip", limit: 30, windowSeconds: 60 },
   UPLOAD_TENANT: { scope: "upload:tenant", limit: 60, windowSeconds: 300 },
 } as const satisfies Record<string, RateLimitPolicy>;
 

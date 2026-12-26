@@ -13,6 +13,7 @@ function VerifyOtpForm() {
   const params = useSearchParams();
   const { dict, locale, t, pushToast } = useApp();
   const maskedEmail = params.get("email") ?? "";
+  const isSignup = params.get("mode") === "signup";
 
   const [digits, setDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [error, setError] = useState<string | null>(null);
@@ -125,9 +126,20 @@ function VerifyOtpForm() {
 
   return (
     <AuthShell
-      title={dict.auth.verifyTitle}
+      title={
+        isSignup
+          ? t("تأیید مالکیت ایمیل ثبت‌نام", "Verify Your Email Address")
+          : dict.auth.verifyTitle
+      }
       subtitle={
-        maskedEmail ? `${dict.auth.verifySubtitle} (${maskedEmail})` : dict.auth.verifySubtitle
+        isSignup
+          ? t(
+              `کد ۶ رقمی ارسال‌شده به ${maskedEmail || "ایمیل شما"} را برای فعال‌سازی حساب وارد کنید.`,
+              `Enter the 6-digit code sent to ${maskedEmail || "your email"} to activate your account.`,
+            )
+          : maskedEmail
+            ? `${dict.auth.verifySubtitle} (${maskedEmail})`
+            : dict.auth.verifySubtitle
       }
     >
       <form onSubmit={onSubmit} className="space-y-5">

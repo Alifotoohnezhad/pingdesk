@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
+import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
 import { writeAuditLog } from "@/lib/security/audit-log";
 import { assertMutationCsrf, extractClientIp } from "@/lib/security/server-auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -16,7 +16,14 @@ export async function POST(req: NextRequest) {
     const { data } = await supabase.auth.getUser();
     const scope = req.nextUrl.searchParams.get("scope") === "global" ? "global" : "local";
 
-    await supabase.auth.signOut({ scope });
+    const { error: signOutErr } = await supabase.auth.signOut({ scope });
+    if (signOutErr) {
+      throw new AppError({
+        code: "INTERNAL_ERROR",
+        message: "Unable to revoke session cleanly.",
+        statusCode: 500,
+      });
+    }
 
     if (data.user) {
       await writeAuditLog({
@@ -28,7 +35,9 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const res = NextResponse.json(createSuccessResponse({ signedOut: true, scope }, requestId));
+    const res = NextResponse.json(createSuccessResponse({ signedOut: true, scope }, requestId), {
+      headers: { "Cache-Control": "no-store" },
+    });
     res.cookies.delete(OTP_CHALLENGE_COOKIE);
     res.cookies.delete(RECOVERY_CHALLENGE_COOKIE);
     return res;
