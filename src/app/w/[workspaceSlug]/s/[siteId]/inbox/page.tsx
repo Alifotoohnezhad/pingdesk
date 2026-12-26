@@ -1,7 +1,7 @@
 import React from "react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { LiveInboxWorkspace } from "@/features/inbox/LiveInboxWorkspace";
-import { getServerUserProfile } from "@/lib/data/server-loaders";
+import { resolveWorkspaceSiteContext } from "@/lib/data/server-loaders";
 
 export const dynamic = "force-dynamic";
 
@@ -10,17 +10,22 @@ export default async function SiteInboxPage({
 }: {
   readonly params: Promise<{ workspaceSlug: string; siteId: string }>;
 }) {
-  const [{ workspaceSlug, siteId }, user] = await Promise.all([params, getServerUserProfile()]);
+  const { workspaceSlug, siteId } = await params;
+  const ctx = await resolveWorkspaceSiteContext(workspaceSlug, siteId);
 
   return (
     <DashboardShell
       workspaceSlug={workspaceSlug}
       siteId={siteId}
-      userName={user.authenticated ? user.fullName : undefined}
-      userEmail={user.email}
+      userName={ctx.user.authenticated ? ctx.user.fullName : undefined}
+      userEmail={ctx.user.email}
       fullBleed
     >
-      <LiveInboxWorkspace workspaceSlug={workspaceSlug} siteId={siteId} />
+      <LiveInboxWorkspace
+        workspaceId={ctx.workspaceId}
+        workspaceSlug={workspaceSlug}
+        siteId={siteId}
+      />
     </DashboardShell>
   );
 }

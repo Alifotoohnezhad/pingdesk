@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { ArrowRight, Info, PanelLeftClose } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ArrowRight, Info, Loader2, PanelLeftClose, RefreshCw } from "lucide-react";
 import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/DataDisplay";
@@ -21,251 +21,186 @@ import type {
   InboxMacro,
   InboxMessage,
 } from "@/features/inbox/types";
+import { getSupabaseBrowserClient, syncRealtimeAuth } from "@/lib/supabase/client";
 import type { ConversationPriority, ConversationStatus, Locale } from "@/types/domain";
 
-function getLocalizedAgents(locale: Locale): readonly InboxAgent[] {
-  const isFa = locale === "fa";
-  return [
-    { id: "ag-1", name: isFa ? "علی فتوحی" : "Ali Fotoohi", role: "OWNER", online: true },
-    { id: "ag-2", name: isFa ? "نگار رضایی" : "Negar Rezaei", role: "SUPERVISOR", online: true },
-    { id: "ag-3", name: isFa ? "سهیل کریمی" : "Soheil Karimi", role: "AGENT", online: false },
-  ];
-}
-
-function getLocalizedMacros(locale: Locale): readonly InboxMacro[] {
-  const isFa = locale === "fa";
-  return [
-    {
-      id: "mac-1",
-      shortcut: "salam",
-      title: isFa ? "خوش‌آمدگویی سریع" : "Quick Greeting",
-      body: isFa
-        ? "سلام وقت بخیر 👋 ممنون از تماس شما. همین الآن در حال بررسی موضوع هستم."
-        : "Hi there 👋 Thanks for reaching out! I'm looking into this for you right now.",
-      scope: "SHARED",
-    },
-    {
-      id: "mac-2",
-      shortcut: "install",
-      title: isFa ? "لینک راهنمای نصب ویجت" : "Widget Install Guide",
-      body: isFa
-        ? "برای نصب ویجت فقط کافیست تگ <script> اختصاصی سایت خود را در بخش <head> یا layout قرار دهید."
-        : "To install the widget, drop your site's async <script> tag into your root layout or before </body>.",
-      scope: "SHARED",
-    },
-    {
-      id: "mac-3",
-      shortcut: "resolved",
-      title: isFa ? "بستن محترمانه گفتگو" : "Polite Closing",
-      body: isFa
-        ? "خوشحالیم مشکل برطرف شد! هر زمان سوال دیگری داشتید در خدمتتان هستیم."
-        : "Glad everything is resolved! Feel free to reach back out anytime.",
-      scope: "PERSONAL",
-    },
-  ];
-}
-
-function getSeedConversations(locale: Locale): readonly InboxConversation[] {
-  const isFa = locale === "fa";
-  return [
-    {
-      id: "conv-101",
-      visitorName: isFa ? "سارا محمدی" : "Sara Mohammadi",
-      visitorEmail: "sara.m@shopdemo.ir",
-      visitorPageUrl: "https://shopdemo.ir/checkout?order=4821",
-      visitorLocation: isFa ? "تهران، ایران" : "Tehran, IR",
-      visitorDevice: "Chrome 132 • Windows",
-      departmentId: "billing",
-      departmentName: isFa ? "امور مالی و فاکتور" : "Billing & Invoices",
-      departmentEmoji: "💳",
-      status: "OPEN",
-      priority: "HIGH",
-      assignedAgentId: "ag-1",
-      assignedAgentName: isFa ? "علی فتوحی" : "Ali Fotoohi",
-      version: 3,
-      unreadCount: 2,
-      slaRemainingMinutes: 7,
-      lastMessagePreview: isFa
-        ? "موقع پرداخت سفارش #4821 کد تخفیفم اعمال نشد و دو بار صفحه رفرش شد."
-        : "My promo code didn't apply on checkout for order #4821 and the page reloaded twice.",
-      lastMessageAt: isFa ? "۱۴:۱۲" : "14:12",
-      tags: isFa ? ["پرداخت", "کد-تخفیف"] : ["billing", "promo-code"],
-      activeViewers: [{ name: isFa ? "نگار رضایی" : "Negar Rezaei", typing: false }],
-    },
-    {
-      id: "conv-102",
-      visitorName: isFa ? "امیرحسین نادری" : "Amirhossein Naderi",
-      visitorEmail: "amir@devstudio.io",
-      visitorPageUrl: "https://devstudio.io/docs/nextjs",
-      visitorLocation: isFa ? "اصفهان، ایران" : "Isfahan, IR",
-      visitorDevice: "Safari 18 • macOS",
-      departmentId: "technical",
-      departmentName: isFa ? "پشتیبانی فنی و باگ" : "Technical Support",
-      departmentEmoji: "🛠️",
-      status: "PENDING",
-      priority: "NORMAL",
-      assignedAgentId: "ag-2",
-      assignedAgentName: isFa ? "نگار رضایی" : "Negar Rezaei",
-      version: 2,
-      unreadCount: 0,
-      slaRemainingMinutes: 24,
-      lastMessagePreview: isFa
-        ? "آیا ویجت در Next.js App Router با CSP سخت‌گیرانه کار می‌کند؟"
-        : "Does the embeddable widget work with strict CSP headers in Next.js App Router?",
-      lastMessageAt: isFa ? "۱۳:۴۸" : "13:48",
-      tags: ["Next.js", "CSP"],
-      activeViewers: [],
-    },
-    {
-      id: "conv-103",
-      visitorName: isFa ? "مهدی کریمی" : "Mahdi Karimi",
-      visitorEmail: "mahdi@academy.ir",
-      visitorPageUrl: "https://academy.ir/courses/react-pro",
-      visitorLocation: isFa ? "شیراز، ایران" : "Shiraz, IR",
-      visitorDevice: "Firefox 134 • Android",
-      departmentId: "courses",
-      departmentName: isFa ? "مشاوره دوره‌ها و آموزش" : "Courses & Training",
-      departmentEmoji: "🎓",
-      status: "OPEN",
-      priority: "URGENT",
-      assignedAgentId: null,
-      assignedAgentName: null,
-      version: 1,
-      unreadCount: 1,
-      slaRemainingMinutes: 4,
-      lastMessagePreview: isFa
-        ? "دسترسی به فصل پنجم دوره بعد از تمدید باز نشده است."
-        : "Chapter 5 access is still locked after renewing my course subscription.",
-      lastMessageAt: isFa ? "۱۳:۲۰" : "13:20",
-      tags: isFa ? ["دوره", "فوری"] : ["course", "urgent"],
-      activeViewers: [],
-    },
-  ];
-}
-
-function getSeedMessages(locale: Locale): Record<string, readonly InboxMessage[]> {
-  const isFa = locale === "fa";
-  return {
-    "conv-101": [
-      {
-        id: "m-1",
-        conversationId: "conv-101",
-        senderType: "VISITOR",
-        senderName: isFa ? "سارا محمدی" : "Sara Mohammadi",
-        body: isFa
-          ? "سلام وقت بخیر، موقع پرداخت سفارش #۴۸۲۱ کد تخفیفم اعمال نشد و دو بار صفحه رفرش شد."
-          : "Hi! My discount code didn't apply during checkout for order #4821 and the page refreshed twice.",
-        isInternalNote: false,
-        idempotencyKey: "k-1",
-        deliveryStatus: "SENT",
-        createdAt: isFa ? "۱۴:۰۹" : "14:09",
-      },
-      {
-        id: "m-2",
-        conversationId: "conv-101",
-        senderType: "SYSTEM",
-        senderName: "System",
-        body: isFa
-          ? "علی فتوحی این مکالمه را به خودش اختصاص داد"
-          : "Ali Fotoohi assigned this conversation to themselves",
-        isInternalNote: false,
-        idempotencyKey: "k-2",
-        deliveryStatus: "SENT",
-        createdAt: isFa ? "۱۴:۱۰" : "14:10",
-      },
-      {
-        id: "m-3",
-        conversationId: "conv-101",
-        senderType: "INTERNAL_NOTE",
-        senderName: isFa ? "علی فتوحی" : "Ali Fotoohi",
-        body: isFa
-          ? "@نگار چک کردم، کد SUMMER20 دیشب منقضی شده ولی مبلغی از حسابشون کم نشده. کد جایگزین بفرستم."
-          : "@Negar verified — SUMMER20 expired last night and no duplicate charge occurred. Issuing replacement code.",
-        isInternalNote: true,
-        idempotencyKey: "k-3",
-        deliveryStatus: "SENT",
-        createdAt: isFa ? "۱۴:۱۱" : "14:11",
-      },
-      {
-        id: "m-4",
-        conversationId: "conv-101",
-        senderType: "AGENT",
-        senderName: isFa ? "علی فتوحی" : "Ali Fotoohi",
-        body: isFa
-          ? "سلام سارا جان 👋 خیالتون راحت باشه، هیچ مبلغی از حسابتون کم نشده. کد جدید PING25 رو همین الآن براتون فعال کردم که با ۲۵٪ تخفیف خریدتون رو کامل کنید."
-          : "Hi Sara 👋 Rest assured, no amount was charged twice. I've activated a fresh code PING25 for 25% off so you can complete your order right away.",
-        isInternalNote: false,
-        idempotencyKey: "k-4",
-        deliveryStatus: "SENT",
-        createdAt: isFa ? "۱۴:۱۲" : "14:12",
-      },
-    ],
-    "conv-102": [
-      {
-        id: "m-21",
-        conversationId: "conv-102",
-        senderType: "VISITOR",
-        senderName: isFa ? "امیرحسین نادری" : "Amirhossein Naderi",
-        body: isFa
-          ? "آیا ویجت در Next.js App Router با CSP سخت‌گیرانه کار می‌کند؟"
-          : "Does the widget work with strict CSP headers in Next.js App Router?",
-        isInternalNote: false,
-        idempotencyKey: "k-21",
-        deliveryStatus: "SENT",
-        createdAt: isFa ? "۱۳:۴۵" : "13:45",
-      },
-      {
-        id: "m-22",
-        conversationId: "conv-102",
-        senderType: "AGENT",
-        senderName: isFa ? "نگار رضایی" : "Negar Rezaei",
-        body: isFa
-          ? "بله! اسکریپت widget.js بدون eval و inline-script کار می‌کند و هدر frame-ancestors اختصاصی برای دامنه شما تنظیم می‌شود."
-          : "Yes! widget.js runs with zero eval and enforces a dedicated frame-ancestors header for your registered domains.",
-        isInternalNote: false,
-        idempotencyKey: "k-22",
-        deliveryStatus: "SENT",
-        createdAt: isFa ? "۱۳:۴۸" : "13:48",
-      },
-    ],
-    "conv-103": [
-      {
-        id: "m-31",
-        conversationId: "conv-103",
-        senderType: "VISITOR",
-        senderName: isFa ? "مهدی کریمی" : "Mahdi Karimi",
-        body: isFa
-          ? "دسترسی به فصل پنجم دوره بعد از تمدید باز نشده است."
-          : "Chapter 5 access is still locked after renewing my subscription.",
-        isInternalNote: false,
-        idempotencyKey: "k-31",
-        deliveryStatus: "SENT",
-        createdAt: isFa ? "۱۳:۲۰" : "13:20",
-      },
-    ],
+interface ApiEnvelope<T> {
+  readonly success?: boolean;
+  readonly data?: T;
+  readonly meta?: { readonly nextCursor?: string | null; readonly hasMore?: boolean } | null;
+  readonly error?: {
+    readonly code?: string;
+    readonly message?: string;
+    readonly details?: Record<string, unknown>;
   };
 }
 
+interface RawConversationRow {
+  readonly id: string;
+  readonly department_id?: string | null;
+  readonly assigned_agent_id?: string | null;
+  readonly status: ConversationStatus;
+  readonly priority: ConversationPriority;
+  readonly subject?: string | null;
+  readonly tags?: string[] | null;
+  readonly version: number;
+  readonly last_message_at?: string | null;
+  readonly last_message_preview?: string | null;
+  readonly visitor_identities?: {
+    readonly display_name?: string | null;
+    readonly email?: string | null;
+    readonly metadata?: Record<string, unknown> | null;
+  } | null;
+  readonly departments?: {
+    readonly id?: string | null;
+    readonly name?: string | null;
+    readonly emoji?: string | null;
+  } | null;
+}
+
+interface RawMessageRow {
+  readonly id: string;
+  readonly conversation_id: string;
+  readonly seq_number?: number | null;
+  readonly sender_type: "VISITOR" | "AGENT" | "SYSTEM";
+  readonly sender_user_id?: string | null;
+  readonly content: string;
+  readonly is_internal_note: boolean;
+  readonly idempotency_key: string;
+  readonly created_at: string;
+  readonly message_attachments?: Array<{
+    readonly id: string;
+    readonly safe_file_name: string;
+    readonly detected_mime: string;
+    readonly byte_size: number;
+    readonly scan_status: "PENDING_SCAN" | "CLEAN" | "INFECTED" | "FAILED";
+  }>;
+}
+
+function formatClock(iso: string | null | undefined, locale: Locale): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleTimeString(locale === "fa" ? "fa-IR" : "en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function mapRawConversation(
+  row: RawConversationRow,
+  agents: readonly InboxAgent[],
+  locale: Locale,
+): InboxConversation {
+  const visitor = row.visitor_identities;
+  const dept = row.departments;
+  const meta = visitor?.metadata ?? {};
+  const assignedAgent = agents.find((a) => a.id === row.assigned_agent_id) ?? null;
+
+  return {
+    id: row.id,
+    visitorName: visitor?.display_name?.trim() || (locale === "fa" ? "بازدیدکننده" : "Visitor"),
+    visitorEmail: visitor?.email?.trim() || "—",
+    visitorPageUrl: typeof meta.currentPageUrl === "string" ? meta.currentPageUrl : "—",
+    visitorLocation: typeof meta.location === "string" ? meta.location : "—",
+    visitorDevice: typeof meta.device === "string" ? meta.device : "—",
+    departmentId: row.department_id ?? dept?.id ?? "",
+    departmentName: dept?.name ?? (locale === "fa" ? "پشتیبانی" : "Support"),
+    departmentEmoji: dept?.emoji ?? "💬",
+    status: row.status,
+    priority: row.priority,
+    assignedAgentId: row.assigned_agent_id ?? null,
+    assignedAgentName: assignedAgent?.name ?? null,
+    version: row.version,
+    unreadCount: 0,
+    slaRemainingMinutes: 15,
+    lastMessagePreview: row.last_message_preview ?? "",
+    lastMessageAt: formatClock(row.last_message_at, locale),
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    activeViewers: [],
+  };
+}
+
+function mapRawMessage(
+  row: RawMessageRow,
+  agents: readonly InboxAgent[],
+  visitorName: string,
+  locale: Locale,
+): InboxMessage {
+  const agent = row.sender_user_id ? agents.find((a) => a.id === row.sender_user_id) : null;
+  const senderType = row.is_internal_note
+    ? "INTERNAL_NOTE"
+    : row.sender_type === "SYSTEM"
+      ? "SYSTEM"
+      : row.sender_type === "VISITOR"
+        ? "VISITOR"
+        : "AGENT";
+
+  const senderName =
+    senderType === "VISITOR"
+      ? visitorName
+      : senderType === "SYSTEM"
+        ? "System"
+        : agent?.name || (locale === "fa" ? "اپراتور" : "Agent");
+
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    senderType,
+    senderName,
+    body: row.content,
+    isInternalNote: Boolean(row.is_internal_note),
+    idempotencyKey: row.idempotency_key,
+    deliveryStatus: "SENT",
+    createdAt: formatClock(row.created_at, locale),
+    attachments: (row.message_attachments ?? []).map((a) => ({
+      id: a.id,
+      fileName: a.safe_file_name,
+      mimeType: a.detected_mime,
+      sizeBytes: a.byte_size,
+      scanStatus: a.scan_status,
+    })),
+  };
+}
+
+function deduplicateMessages(list: readonly InboxMessage[]): InboxMessage[] {
+  const seen = new Map<string, InboxMessage>();
+  for (const m of list) {
+    const key = m.idempotencyKey || m.id;
+    seen.set(key, m);
+  }
+  return Array.from(seen.values());
+}
+
 export function LiveInboxWorkspace({
+  workspaceId,
   workspaceSlug,
   siteId,
 }: {
+  readonly workspaceId: string | null;
   readonly workspaceSlug: string;
   readonly siteId: string;
 }) {
   const { locale, t, pushToast } = useApp();
-  const isFa = locale === "fa";
 
-  const agents = useMemo(() => getLocalizedAgents(locale), [locale]);
-  const macros = useMemo(() => getLocalizedMacros(locale), [locale]);
-  const seedConvs = useMemo(() => getSeedConversations(locale), [locale]);
-  const seedMsgs = useMemo(() => getSeedMessages(locale), [locale]);
+  const [agents, setAgents] = useState<readonly InboxAgent[]>([]);
+  const [macros, setMacros] = useState<readonly InboxMacro[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [currentRole, setCurrentRole] = useState<string | null>(null);
 
-  const [convOverrides, setConvOverrides] = useState<Record<string, Partial<InboxConversation>>>(
-    {},
-  );
-  const [extraMessages, setExtraMessages] = useState<Record<string, readonly InboxMessage[]>>({});
-  const [selectedId, setSelectedId] = useState<string>("conv-101");
+  const [conversations, setConversations] = useState<readonly InboxConversation[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMoreConvs, setHasMoreConvs] = useState(false);
+  const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [messagesByConv, setMessagesByConv] = useState<Record<string, readonly InboxMessage[]>>({});
+  const [olderCursorByConv, setOlderCursorByConv] = useState<Record<string, string | null>>({});
+  const [hasOlderByConv, setHasOlderByConv] = useState<Record<string, boolean>>({});
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
+
   const [mobileView, setMobileView] = useState<"list" | "chat">("list");
   const [contextDrawerOpen, setContextDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -276,49 +211,340 @@ export function LiveInboxWorkspace({
 
   const [listWidth, setListWidth] = useState(310);
   const [contextWidth, setContextWidth] = useState(300);
-
-  const conversations = useMemo(
-    () =>
-      seedConvs.map((base) => {
-        const patch = convOverrides[base.id];
-        return patch ? { ...base, ...patch } : base;
-      }),
-    [seedConvs, convOverrides],
-  );
-
-  const filteredConversations = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return conversations.filter((c) => {
-      if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        c.visitorName.toLowerCase().includes(q) ||
-        c.lastMessagePreview.toLowerCase().includes(q) ||
-        c.departmentName.toLowerCase().includes(q)
-      );
-    });
-  }, [conversations, searchQuery, statusFilter]);
+  const agentsRef = useRef<readonly InboxAgent[]>([]);
+  useEffect(() => {
+    agentsRef.current = agents;
+  }, [agents]);
 
   const activeConv = useMemo(
-    () => conversations.find((c) => c.id === selectedId) ?? conversations[0] ?? null,
+    () => conversations.find((c) => c.id === selectedId) ?? null,
     [conversations, selectedId],
   );
 
-  const activeMessages = useMemo(() => {
-    if (!activeConv) return [];
-    return [...(seedMsgs[activeConv.id] ?? []), ...(extraMessages[activeConv.id] ?? [])];
-  }, [activeConv, seedMsgs, extraMessages]);
+  const fetchTeamContext = useCallback(async () => {
+    if (!workspaceId) return;
+    try {
+      const res = await fetch(
+        `/api/v1/team/members?workspaceId=${encodeURIComponent(workspaceId)}&siteId=${encodeURIComponent(siteId)}`,
+        { cache: "no-store" },
+      );
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<{
+        currentUserId: string;
+        currentRole: string;
+        members: readonly InboxAgent[];
+        macros: readonly InboxMacro[];
+      }>;
+      if (res.ok && json.success && json.data) {
+        setAgents(json.data.members);
+        setMacros(json.data.macros);
+        setCurrentUserId(json.data.currentUserId);
+        setCurrentRole(json.data.currentRole);
+      }
+    } catch {
+      // Non-blocking: team metadata retries on manual refresh
+    }
+  }, [workspaceId, siteId]);
+
+  const fetchConversations = useCallback(
+    async (opts?: { cursor?: string | null; append?: boolean }) => {
+      if (!workspaceId) {
+        setLoadingList(false);
+        setListError(
+          t(
+            "فضای کاری معتبر برای این سایت یافت نشد. لطفاً وارد حساب خود شوید.",
+            "No authorized workspace found for this site. Please sign in.",
+          ),
+        );
+        return;
+      }
+      if (!opts?.append) setLoadingList(true);
+      setListError(null);
+
+      try {
+        const sp = new URLSearchParams({
+          workspaceId,
+          siteId,
+          limit: "30",
+        });
+        if (statusFilter !== "ALL") sp.set("status", statusFilter);
+        if (searchQuery.trim()) sp.set("q", searchQuery.trim());
+        if (opts?.cursor) sp.set("cursor", opts.cursor);
+
+        const res = await fetch(`/api/v1/inbox?${sp.toString()}`, { cache: "no-store" });
+        const json = (await res.json().catch(() => ({}))) as ApiEnvelope<
+          readonly RawConversationRow[]
+        >;
+        if (!res.ok || !json.success || !Array.isArray(json.data)) {
+          setListError(
+            json.error?.message ??
+              t("بارگذاری صندوق گفتگو ناموفق بود.", "Failed to load inbox conversations."),
+          );
+          if (!opts?.append) setConversations([]);
+          return;
+        }
+
+        const mapped = json.data.map((r) => mapRawConversation(r, agentsRef.current, locale));
+        setConversations((prev) => (opts?.append ? [...prev, ...mapped] : mapped));
+        setNextCursor(json.meta?.nextCursor ?? null);
+        setHasMoreConvs(Boolean(json.meta?.hasMore));
+        if (!opts?.append && mapped.length > 0) {
+          setSelectedId((cur) =>
+            cur && mapped.some((c) => c.id === cur) ? cur : (mapped[0]?.id ?? null),
+          );
+        }
+      } catch {
+        setListError(
+          t("خطا در ارتباط با سرور هنگام بارگذاری گفتگوها.", "Network error loading inbox."),
+        );
+      } finally {
+        setLoadingList(false);
+      }
+    },
+    [workspaceId, siteId, statusFilter, searchQuery, locale, t],
+  );
+
+  const fetchMessages = useCallback(
+    async (conversationId: string, opts?: { before?: string | null; prepend?: boolean }) => {
+      if (!workspaceId) return;
+      if (!opts?.prepend) setLoadingMessages(true);
+      setMessagesError(null);
+      try {
+        const sp = new URLSearchParams({
+          workspaceId,
+          siteId,
+          limit: "40",
+        });
+        if (opts?.before) sp.set("before", opts.before);
+
+        const res = await fetch(
+          `/api/v1/conversations/${encodeURIComponent(conversationId)}/messages?${sp.toString()}`,
+          { cache: "no-store" },
+        );
+        const json = (await res.json().catch(() => ({}))) as ApiEnvelope<readonly RawMessageRow[]>;
+        if (!res.ok || !json.success || !Array.isArray(json.data)) {
+          setMessagesError(
+            json.error?.message ??
+              t("بارگذاری پیام‌های گفتگو ناموفق بود.", "Failed to load messages."),
+          );
+          return;
+        }
+
+        const conv = conversations.find((c) => c.id === conversationId);
+        const visitorName = conv?.visitorName ?? (locale === "fa" ? "بازدیدکننده" : "Visitor");
+        const mapped = json.data.map((m) =>
+          mapRawMessage(m, agentsRef.current, visitorName, locale),
+        );
+
+        setMessagesByConv((prev) => {
+          const existing = prev[conversationId] ?? [];
+          const combined = opts?.prepend ? [...mapped, ...existing] : mapped;
+          return { ...prev, [conversationId]: deduplicateMessages(combined) };
+        });
+        setOlderCursorByConv((prev) => ({
+          ...prev,
+          [conversationId]: json.meta?.nextCursor ?? null,
+        }));
+        setHasOlderByConv((prev) => ({
+          ...prev,
+          [conversationId]: Boolean(json.meta?.hasMore),
+        }));
+      } catch {
+        setMessagesError(t("خطا در دریافت پیام‌ها از سرور.", "Network error loading messages."));
+      } finally {
+        setLoadingMessages(false);
+      }
+    },
+    [workspaceId, siteId, conversations, locale, t],
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchTeamContext();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [fetchTeamContext]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchConversations();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [fetchConversations]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const timer = window.setTimeout(() => {
+      void fetchMessages(selectedId);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [selectedId, fetchMessages]);
+
+  // Real Supabase Realtime Private Channels with JWT auth (syncRealtimeAuth) + Reconnect Reconciliation
+  useEffect(() => {
+    if (!workspaceId || !siteId || !currentUserId) return;
+    let active = true;
+    const subscribedChannels: Array<
+      ReturnType<ReturnType<typeof getSupabaseBrowserClient>["channel"]>
+    > = [];
+
+    const setupRealtime = async () => {
+      try {
+        const authed = await syncRealtimeAuth();
+        if (!authed || !active) return;
+
+        const supabase = getSupabaseBrowserClient();
+        const canSubscribeInbox =
+          currentRole === "OWNER" || currentRole === "ADMIN" || currentRole === "SUPERVISOR";
+        const primaryTopic = canSubscribeInbox
+          ? `site:${siteId}:inbox`
+          : `site:${siteId}:agent:${currentUserId}`;
+
+        const primaryChannel = supabase
+          .channel(primaryTopic, { config: { private: true } })
+          .on("broadcast", { event: "*" }, () => {
+            if (!active) return;
+            void fetchConversations();
+            if (selectedId) void fetchMessages(selectedId);
+          })
+          .subscribe((status: string) => {
+            if (!active) return;
+            if (status === "SUBSCRIBED") {
+              setConnectionState((prev) => (prev === "RECONNECTING" ? "CONNECTED" : prev));
+            } else if (
+              status === "CHANNEL_ERROR" ||
+              status === "TIMED_OUT" ||
+              status === "CLOSED"
+            ) {
+              setConnectionState("RECONNECTING");
+            }
+          });
+        subscribedChannels.push(primaryChannel);
+
+        if (selectedId) {
+          const convChannel = supabase
+            .channel(`site:${siteId}:conv:${selectedId}`, { config: { private: true } })
+            .on("broadcast", { event: "*" }, () => {
+              if (!active) return;
+              void fetchMessages(selectedId);
+              void fetchConversations();
+            })
+            .subscribe();
+          subscribedChannels.push(convChannel);
+        }
+      } catch {
+        // Supabase browser env not configured in local offline build — keep UI usable via REST API
+      }
+    };
+
+    void setupRealtime();
+
+    return () => {
+      active = false;
+      try {
+        const supabase = getSupabaseBrowserClient();
+        for (const ch of subscribedChannels) {
+          void supabase.removeChannel(ch);
+        }
+      } catch {
+        // Ignore cleanup if client was never initialized
+      }
+    };
+  }, [
+    workspaceId,
+    siteId,
+    currentUserId,
+    currentRole,
+    selectedId,
+    fetchConversations,
+    fetchMessages,
+  ]);
 
   const handleSelectConversation = (id: string) => {
     setSelectedId(id);
     setMobileView("chat");
-    setConvOverrides((prev) => ({
-      ...prev,
-      [id]: { ...(prev[id] ?? {}), unreadCount: 0 },
-    }));
   };
 
-  const handleSendMessage = ({
+  const dispatchMessageToServer = async (params: {
+    conversationId: string;
+    content: string;
+    isInternalNote: boolean;
+    idempotencyKey: string;
+    files: readonly File[];
+  }) => {
+    if (!workspaceId) return;
+
+    // 1. Upload any attached files first via verified private /api/v1/uploads
+    for (const file of params.files) {
+      const fd = new FormData();
+      fd.append("workspaceId", workspaceId);
+      fd.append("siteId", siteId);
+      fd.append("conversationId", params.conversationId);
+      fd.append("file", file);
+      const upRes = await fetch("/api/v1/uploads", { method: "POST", body: fd });
+      const upJson = (await upRes.json().catch(() => ({}))) as ApiEnvelope<unknown>;
+      if (!upRes.ok || !upJson.success) {
+        throw new Error(
+          upJson.error?.message ??
+            t("آپلود فایل پیوست ناموفق بود.", "Failed to upload attachment."),
+        );
+      }
+    }
+
+    // 2. Persist message atomically with stable idempotencyKey
+    const sp = new URLSearchParams({ workspaceId, siteId });
+    const res = await fetch(
+      `/api/v1/conversations/${encodeURIComponent(params.conversationId)}/messages?${sp.toString()}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: params.content,
+          isInternalNote: params.isInternalNote,
+          idempotencyKey: params.idempotencyKey,
+        }),
+      },
+    );
+    const json = (await res.json().catch(() => ({}))) as ApiEnvelope<{
+      message?: RawMessageRow;
+      deduplicated?: boolean;
+    }>;
+
+    if (!res.ok || !json.success || !json.data?.message) {
+      throw new Error(
+        json.error?.message ?? t("ارسال پیام در سرور ناموفق بود.", "Failed to persist message."),
+      );
+    }
+
+    const serverMsg = mapRawMessage(
+      json.data.message,
+      agentsRef.current,
+      activeConv?.visitorName ?? "",
+      locale,
+    );
+
+    setMessagesByConv((prev) => {
+      const updated = (prev[params.conversationId] ?? []).map((m) =>
+        m.idempotencyKey === params.idempotencyKey ? serverMsg : m,
+      );
+      return { ...prev, [params.conversationId]: deduplicateMessages(updated) };
+    });
+
+    if (!params.isInternalNote) {
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === params.conversationId
+            ? {
+                ...c,
+                lastMessagePreview: params.content.slice(0, 140),
+                lastMessageAt: serverMsg.createdAt,
+              }
+            : c,
+        ),
+      );
+    }
+  };
+
+  const handleSendMessage = async ({
     content,
     isInternalNote,
     files,
@@ -327,102 +553,200 @@ export function LiveInboxWorkspace({
     readonly isInternalNote: boolean;
     readonly files: readonly File[];
   }) => {
-    if (!activeConv) return;
-    const idempotencyKey =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `msg-${Date.now()}`;
+    if (!activeConv || !workspaceId) return;
+    const idempotencyKey = crypto.randomUUID();
+    const me = agents.find((a) => a.id === currentUserId);
 
-    const newMsg: InboxMessage = {
+    const optimisticMsg: InboxMessage = {
       id: idempotencyKey,
       conversationId: activeConv.id,
       senderType: isInternalNote ? "INTERNAL_NOTE" : "AGENT",
-      senderName: isFa ? "علی فتوحی" : "Ali Fotoohi",
+      senderName: me?.name ?? (locale === "fa" ? "شما" : "You"),
       body: content,
       isInternalNote,
       idempotencyKey,
       deliveryStatus: "SENDING",
-      createdAt: new Date().toLocaleTimeString(isFa ? "fa-IR" : "en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      attachments: files.map((f, idx) => ({
-        id: `${idempotencyKey}-att-${idx}`,
-        fileName: f.name,
-        mimeType: f.type || "application/octet-stream",
-        sizeBytes: f.size,
-        scanStatus: "PENDING_SCAN",
-      })),
+      createdAt: formatClock(new Date().toISOString(), locale),
     };
 
-    setExtraMessages((prev) => ({
+    setMessagesByConv((prev) => ({
       ...prev,
-      [activeConv.id]: [...(prev[activeConv.id] ?? []), newMsg],
+      [activeConv.id]: deduplicateMessages([...(prev[activeConv.id] ?? []), optimisticMsg]),
     }));
 
-    window.setTimeout(() => {
-      setExtraMessages((prev) => ({
+    try {
+      await dispatchMessageToServer({
+        conversationId: activeConv.id,
+        content,
+        isInternalNote,
+        idempotencyKey,
+        files,
+      });
+    } catch (err) {
+      // NEVER transition to SENT on failure — mark FAILED and keep message for retry
+      setMessagesByConv((prev) => ({
         ...prev,
         [activeConv.id]: (prev[activeConv.id] ?? []).map((m) =>
-          m.id === idempotencyKey ? { ...m, deliveryStatus: "SENT" } : m,
+          m.idempotencyKey === idempotencyKey ? { ...m, deliveryStatus: "FAILED" } : m,
         ),
       }));
-      if (!isInternalNote) {
-        setConvOverrides((prev) => ({
-          ...prev,
-          [activeConv.id]: {
-            ...(prev[activeConv.id] ?? {}),
-            lastMessagePreview: content.slice(0, 120),
-            lastMessageAt: t("الآن", "Now"),
-          },
-        }));
-      }
-    }, 220);
+      pushToast({
+        title: err instanceof Error ? err.message : t("ارسال پیام ناموفق بود", "Message failed"),
+        variant: "danger",
+      });
+    }
   };
 
-  const handleRetryMessage = (failedMsg: InboxMessage) => {
-    setExtraMessages((prev) => ({
+  const handleRetryMessage = async (failedMsg: InboxMessage) => {
+    setMessagesByConv((prev) => ({
       ...prev,
       [failedMsg.conversationId]: (prev[failedMsg.conversationId] ?? []).map((m) =>
-        m.idempotencyKey === failedMsg.idempotencyKey ? { ...m, deliveryStatus: "SENT" } : m,
+        m.idempotencyKey === failedMsg.idempotencyKey ? { ...m, deliveryStatus: "SENDING" } : m,
       ),
     }));
-    pushToast({
-      title: t(
-        "پیام با همان Idempotency Key ارسال مجدد شد",
-        "Message retried with preserved Idempotency Key",
-      ),
-      variant: "success",
-    });
+
+    try {
+      await dispatchMessageToServer({
+        conversationId: failedMsg.conversationId,
+        content: failedMsg.body,
+        isInternalNote: failedMsg.isInternalNote,
+        idempotencyKey: failedMsg.idempotencyKey,
+        files: [],
+      });
+      pushToast({
+        title: t("پیام با موفقیت ارسال شد", "Message delivered on retry"),
+        variant: "success",
+      });
+    } catch (err) {
+      setMessagesByConv((prev) => ({
+        ...prev,
+        [failedMsg.conversationId]: (prev[failedMsg.conversationId] ?? []).map((m) =>
+          m.idempotencyKey === failedMsg.idempotencyKey ? { ...m, deliveryStatus: "FAILED" } : m,
+        ),
+      }));
+      pushToast({
+        title: err instanceof Error ? err.message : t("تلاش مجدد ناموفق بود", "Retry failed"),
+        variant: "danger",
+      });
+    }
   };
 
-  const updateActiveConv = (patch: Partial<InboxConversation>, eventNote?: string) => {
-    if (!activeConv) return;
-    setConvOverrides((prev) => ({
-      ...prev,
-      [activeConv.id]: {
-        ...(prev[activeConv.id] ?? {}),
-        ...patch,
-        version: activeConv.version + 1,
-      },
-    }));
-    if (eventNote) {
-      const evtMsg: InboxMessage = {
-        id: `evt-${Date.now()}`,
-        conversationId: activeConv.id,
-        senderType: "SYSTEM",
-        senderName: "System",
-        body: eventNote,
-        isInternalNote: false,
-        idempotencyKey: `evt-${Date.now()}`,
-        deliveryStatus: "SENT",
-        createdAt: t("الآن", "Now"),
-      };
-      setExtraMessages((prev) => ({
-        ...prev,
-        [activeConv.id]: [...(prev[activeConv.id] ?? []), evtMsg],
-      }));
+  const patchActiveConversation = async (payload: {
+    status?: ConversationStatus;
+    priority?: ConversationPriority;
+    assignedAgentId?: string | null;
+  }) => {
+    if (!activeConv || !workspaceId) return;
+    const prevSnapshot = activeConv;
+
+    // Optimistic update with deterministic rollback on failure/409
+    const assignedAgent =
+      payload.assignedAgentId !== undefined
+        ? (agents.find((a) => a.id === payload.assignedAgentId) ?? null)
+        : undefined;
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === prevSnapshot.id
+          ? {
+              ...c,
+              ...(payload.status !== undefined ? { status: payload.status } : {}),
+              ...(payload.priority !== undefined ? { priority: payload.priority } : {}),
+              ...(payload.assignedAgentId !== undefined
+                ? {
+                    assignedAgentId: payload.assignedAgentId,
+                    assignedAgentName: assignedAgent?.name ?? null,
+                  }
+                : {}),
+            }
+          : c,
+      ),
+    );
+
+    try {
+      const sp = new URLSearchParams({ workspaceId, siteId });
+      const res = await fetch(
+        `/api/v1/conversations/${encodeURIComponent(prevSnapshot.id)}?${sp.toString()}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            expectedVersion: prevSnapshot.version,
+            ...payload,
+          }),
+        },
+      );
+      const json = (await res.json().catch(() => ({}))) as ApiEnvelope<{
+        version: number;
+        status: ConversationStatus;
+        assignedAgentId: string | null;
+        priority: ConversationPriority;
+        tags: readonly string[];
+      }>;
+
+      if (res.status === 409) {
+        setConnectionState("CONFLICT");
+        setConversations((prev) => prev.map((c) => (c.id === prevSnapshot.id ? prevSnapshot : c)));
+        pushToast({
+          title: t(
+            "تداخل نسخه گفتگو (409) — همگام‌سازی مجدد با سرور",
+            "Version conflict (409) — syncing latest state from server",
+          ),
+          variant: "warning",
+        });
+        await fetchConversations();
+        return;
+      }
+
+      if (!res.ok || !json.success || !json.data) {
+        setConversations((prev) => prev.map((c) => (c.id === prevSnapshot.id ? prevSnapshot : c)));
+        pushToast({
+          title:
+            json.error?.message ??
+            t("به‌روزرسانی گفتگو در سرور ناموفق بود.", "Failed to update conversation."),
+          variant: "danger",
+        });
+        return;
+      }
+
+      const confirmed = json.data;
+      const confirmedAgent = agents.find((a) => a.id === confirmed.assignedAgentId) ?? null;
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === prevSnapshot.id
+            ? {
+                ...c,
+                version: confirmed.version,
+                status: confirmed.status,
+                priority: confirmed.priority,
+                assignedAgentId: confirmed.assignedAgentId,
+                assignedAgentName: confirmedAgent?.name ?? null,
+                tags: confirmed.tags,
+              }
+            : c,
+        ),
+      );
+      pushToast({
+        title: t("تغییرات گفتگو با موفقیت در سرور ثبت شد", "Conversation updated atomically"),
+        variant: "success",
+      });
+    } catch {
+      setConversations((prev) => prev.map((c) => (c.id === prevSnapshot.id ? prevSnapshot : c)));
+      pushToast({
+        title: t("خطای شبکه هنگام به‌روزرسانی گفتگو", "Network error updating conversation"),
+        variant: "danger",
+      });
     }
+  };
+
+  const handleResync = async () => {
+    setConnectionState("CONNECTED");
+    await fetchConversations();
+    if (selectedId) await fetchMessages(selectedId);
+    pushToast({
+      title: t("آخرین وضعیت گفتگو از سرور همگام‌سازی شد", "Resynced with latest server state"),
+      variant: "success",
+    });
   };
 
   const startResizeLeft = (e: React.MouseEvent) => {
@@ -431,8 +755,7 @@ export function LiveInboxWorkspace({
     const startW = listWidth;
     const onMove = (ev: MouseEvent) => {
       const dirFactor = document.documentElement.dir === "rtl" ? -1 : 1;
-      const next = Math.max(250, Math.min(440, startW + (ev.clientX - startX) * dirFactor));
-      setListWidth(next);
+      setListWidth(Math.max(250, Math.min(440, startW + (ev.clientX - startX) * dirFactor)));
     };
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
@@ -448,8 +771,7 @@ export function LiveInboxWorkspace({
     const startW = contextWidth;
     const onMove = (ev: MouseEvent) => {
       const dirFactor = document.documentElement.dir === "rtl" ? 1 : -1;
-      const next = Math.max(260, Math.min(420, startW + (ev.clientX - startX) * dirFactor));
-      setContextWidth(next);
+      setContextWidth(Math.max(260, Math.min(420, startW + (ev.clientX - startX) * dirFactor)));
     };
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
@@ -459,41 +781,82 @@ export function LiveInboxWorkspace({
     window.addEventListener("mouseup", onUp);
   };
 
+  const activeMessages = activeConv ? (messagesByConv[activeConv.id] ?? []) : [];
+
   return (
     <div
       data-workspace={workspaceSlug}
       data-site={siteId}
       className="flex h-[calc(100dvh-3.5rem)] w-full overflow-hidden bg-[var(--bg-canvas)] lg:h-dvh"
     >
-      {/* Panel 1: Conversation List (Desktop resizable, Mobile Master view) */}
+      {/* Panel 1: Conversation List */}
       <div
         className={[
-          "h-full shrink-0 border-e border-[var(--border-default)]",
-          mobileView === "list" ? "w-full md:w-[300px]" : "hidden md:block md:w-[300px]",
+          "flex h-full shrink-0 flex-col border-e border-[var(--border-default)]",
+          mobileView === "list" ? "w-full md:w-[300px]" : "hidden md:flex md:w-[300px]",
         ].join(" ")}
+        style={{ width: undefined }}
       >
-        <div className="hidden h-full xl:block" style={{ width: `${listWidth}px` }}>
-          <ConversationList
-            conversations={filteredConversations}
-            selectedId={activeConv?.id ?? null}
-            onSelect={handleSelectConversation}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            statusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
-          />
-        </div>
-        <div className="h-full xl:hidden">
-          <ConversationList
-            conversations={filteredConversations}
-            selectedId={activeConv?.id ?? null}
-            onSelect={handleSelectConversation}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            statusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
-          />
-        </div>
+        {listError ? (
+          <div className="m-3 space-y-2 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger-fg)]">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{listError}</span>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => void fetchConversations()}
+            >
+              {t("تلاش مجدد", "Retry")}
+            </Button>
+          </div>
+        ) : null}
+
+        {loadingList && conversations.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {t("در حال بارگذاری گفتگوها...", "Loading conversations...")}
+          </div>
+        ) : (
+          <>
+            <div className="hidden min-h-0 flex-1 xl:block" style={{ width: `${listWidth}px` }}>
+              <ConversationList
+                conversations={conversations}
+                selectedId={activeConv?.id ?? null}
+                onSelect={handleSelectConversation}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                statusFilter={statusFilter}
+                onStatusFilterChange={setStatusFilter}
+              />
+            </div>
+            <div className="min-h-0 flex-1 xl:hidden">
+              <ConversationList
+                conversations={conversations}
+                selectedId={activeConv?.id ?? null}
+                onSelect={handleSelectConversation}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                statusFilter={statusFilter}
+                onStatusFilterChange={setStatusFilter}
+              />
+            </div>
+            {hasMoreConvs && nextCursor ? (
+              <div className="border-t border-[var(--border-default)] p-2 text-center">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => void fetchConversations({ cursor: nextCursor, append: true })}
+                >
+                  {t("بارگذاری گفتگوهای بیشتر", "Load More Conversations")}
+                </Button>
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
 
       {/* Desktop Resizable Splitter 1 */}
@@ -505,7 +868,7 @@ export function LiveInboxWorkspace({
         className="hidden w-1 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--primary-border)] xl:block"
       />
 
-      {/* Panel 2: Active Conversation Timeline & Unified Composer (Mobile Detail view) */}
+      {/* Panel 2: Active Conversation Timeline & Unified Composer */}
       <section
         className={[
           "min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]",
@@ -532,6 +895,7 @@ export function LiveInboxWorkspace({
                     <Badge tone="primary">
                       {activeConv.departmentEmoji} {activeConv.departmentName}
                     </Badge>
+                    <Badge tone="neutral">v{activeConv.version}</Badge>
                   </div>
                 </div>
               </div>
@@ -552,45 +916,57 @@ export function LiveInboxWorkspace({
               </div>
             </header>
 
-            <ReconnectBanner
-              state={connectionState}
-              onResync={() => {
-                setConnectionState("CONNECTED");
-                pushToast({
-                  title: t(
-                    "آخرین وضعیت گفتگو از سرور همگام‌سازی شد",
-                    "Conversation resynced with latest server state",
-                  ),
-                  variant: "success",
-                });
-              }}
-            />
-
+            <ReconnectBanner state={connectionState} onResync={() => void handleResync()} />
             <PresenceIndicator viewers={activeConv.activeViewers} />
 
-            <MessageTimeline
-              messages={activeMessages}
-              hasOlder={false}
-              onLoadOlder={() =>
-                pushToast({
-                  title: t("پیام قدیمی‌تری وجود ندارد", "No older messages"),
-                  variant: "info",
-                })
-              }
-              onRetryMessage={handleRetryMessage}
-            />
+            {messagesError ? (
+              <div className="mx-4 mt-3 flex items-center justify-between rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-fg)]">
+                <span>{messagesError}</span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void fetchMessages(activeConv.id)}
+                >
+                  {t("تلاش مجدد", "Retry")}
+                </Button>
+              </div>
+            ) : null}
+
+            {loadingMessages && activeMessages.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {t("در حال بارگذاری پیام‌ها...", "Loading messages...")}
+              </div>
+            ) : (
+              <MessageTimeline
+                messages={activeMessages}
+                hasOlder={Boolean(hasOlderByConv[activeConv.id])}
+                onLoadOlder={() => {
+                  const cursor = olderCursorByConv[activeConv.id];
+                  if (cursor) {
+                    void fetchMessages(activeConv.id, { before: cursor, prepend: true });
+                  }
+                }}
+                onRetryMessage={(m) => void handleRetryMessage(m)}
+              />
+            )}
 
             <MessageComposer
               key={activeConv.id}
               conversationId={activeConv.id}
               macros={macros}
-              onSend={handleSendMessage}
+              onSend={(payload) => void handleSendMessage(payload)}
             />
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-xs text-[var(--text-muted)]">
             <PanelLeftClose className="mb-2 h-8 w-8 opacity-40" />
-            {t("یک گفتگو را از لیست انتخاب کنید.", "Select a conversation from the list.")}
+            {conversations.length === 0 && !loadingList
+              ? t(
+                  "هنوز گفتگویی در این سایت ثبت نشده است.",
+                  "No conversations found for this site yet.",
+                )
+              : t("یک گفتگو را از لیست انتخاب کنید.", "Select a conversation from the list.")}
           </div>
         )}
       </section>
@@ -604,7 +980,7 @@ export function LiveInboxWorkspace({
         className="hidden w-1 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--primary-border)] xl:block"
       />
 
-      {/* Panel 3: Visitor Context & Actions */}
+      {/* Panel 3: Visitor Context & Atomic Actions */}
       {activeConv ? (
         <>
           <aside
@@ -614,37 +990,14 @@ export function LiveInboxWorkspace({
             <VisitorContext
               conversation={activeConv}
               agents={agents}
-              onAssign={(agentId) => {
-                const agent = agents.find((a) => a.id === agentId);
-                updateActiveConv(
-                  { assignedAgentId: agentId, assignedAgentName: agent?.name ?? null },
-                  agent
-                    ? t(
-                        `مکالمه به ${agent.name} تخصیص داده شد`,
-                        `Assigned conversation to ${agent.name}`,
-                      )
-                    : t("تخصیص مکالمه برداشته شد", "Conversation unassigned"),
-                );
-              }}
+              onAssign={(agentId) => void patchActiveConversation({ assignedAgentId: agentId })}
               onPriorityChange={(priority: ConversationPriority) =>
-                updateActiveConv(
-                  { priority },
-                  t(`اولویت گفتگو به ${priority} تغییر کرد`, `Priority changed to ${priority}`),
-                )
+                void patchActiveConversation({ priority })
               }
-              onStatusChange={(status: ConversationStatus) => {
-                const wasResolved = activeConv.status === "RESOLVED" && status === "OPEN";
-                updateActiveConv(
-                  { status },
-                  wasResolved
-                    ? t(
-                        "گفتگو مجدداً باز شد (CONVERSATION_REOPENED)",
-                        "Conversation reopened (CONVERSATION_REOPENED)",
-                      )
-                    : t(`وضعیت گفتگو به ${status} تغییر یافت`, `Status changed to ${status}`),
-                );
-              }}
-              onSimulateConflict={() => setConnectionState("CONFLICT")}
+              onStatusChange={(status: ConversationStatus) =>
+                void patchActiveConversation({ status })
+              }
+              onSimulateConflict={() => void handleResync()}
             />
           </aside>
 
@@ -656,18 +1009,12 @@ export function LiveInboxWorkspace({
             <VisitorContext
               conversation={activeConv}
               agents={agents}
-              onAssign={(agentId) => {
-                const agent = agents.find((a) => a.id === agentId);
-                updateActiveConv({
-                  assignedAgentId: agentId,
-                  assignedAgentName: agent?.name ?? null,
-                });
-              }}
-              onPriorityChange={(priority) => updateActiveConv({ priority })}
-              onStatusChange={(status) => updateActiveConv({ status })}
+              onAssign={(agentId) => void patchActiveConversation({ assignedAgentId: agentId })}
+              onPriorityChange={(priority) => void patchActiveConversation({ priority })}
+              onStatusChange={(status) => void patchActiveConversation({ status })}
               onSimulateConflict={() => {
                 setContextDrawerOpen(false);
-                setConnectionState("CONFLICT");
+                void handleResync();
               }}
             />
           </Drawer>
