@@ -1,7 +1,7 @@
 import React from "react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { WorkspaceOverviewClient } from "@/features/dashboard/WorkspaceClients";
-import { getWorkspaceOverviewData } from "@/lib/data/server-loaders";
+import { getSiteAnalyticsData, getWorkspaceOverviewData } from "@/lib/data/server-loaders";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,9 @@ export default async function WorkspaceOverviewPage({
 }) {
   const { workspaceSlug } = await params;
   const data = await getWorkspaceOverviewData(workspaceSlug);
+  const analyticsResult = data.defaultSiteId
+    ? await getSiteAnalyticsData(workspaceSlug, data.defaultSiteId)
+    : null;
 
   return (
     <DashboardShell
@@ -20,7 +23,10 @@ export default async function WorkspaceOverviewPage({
       userName={data.user.authenticated ? data.user.fullName : undefined}
       userEmail={data.user.email}
     >
-      <WorkspaceOverviewClient data={data} />
+      <WorkspaceOverviewClient
+        data={data}
+        {...(analyticsResult ? { analytics: analyticsResult.analytics } : {})}
+      />
     </DashboardShell>
   );
 }

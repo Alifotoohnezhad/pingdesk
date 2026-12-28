@@ -43,39 +43,78 @@ export function Badge({
   );
 }
 
+const PERSIAN_ARABIC_REGEX = /[\u0600-\u06FF]/;
+
+/**
+ * Computes smart avatar initials:
+ * - Single-word name -> first character ("رضا" -> "ر", "Reza" -> "R")
+ * - Multi-word name  -> first char of first word + first char of last word
+ *   - Persian/Arabic script uses a space separator so cursive letters stay legible ("علی فتوحی" -> "ع ف")
+ *   - Latin script joins cleanly ("Ali Fotoohi" -> "AF")
+ */
+export function getAvatarInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  const firstChar = Array.from(parts[0] ?? "")[0] ?? "";
+  if (parts.length === 1) {
+    return firstChar.toUpperCase() || "?";
+  }
+  const lastChar = Array.from(parts[parts.length - 1] ?? "")[0] ?? "";
+  const combined = `${firstChar}${lastChar}`;
+  if (PERSIAN_ARABIC_REGEX.test(combined)) {
+    return `${firstChar} ${lastChar}`.trim();
+  }
+  return combined.toUpperCase() || "?";
+}
+
 export function Avatar({
   name,
+  src,
   status,
   size = "md",
   color = "#4F46E5",
 }: {
   readonly name: string;
+  readonly src?: string | null;
   readonly status?: "online" | "away" | "offline";
-  readonly size?: "sm" | "md" | "lg";
+  readonly size?: "sm" | "md" | "lg" | "xl";
   readonly color?: string;
 }) {
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0] ?? "")
-    .join("")
-    .toUpperCase();
+  const [failedSrc, setFailedSrc] = React.useState<string | null>(null);
 
-  const sizes = { sm: "h-7 w-7 text-[11px]", md: "h-9 w-9 text-xs", lg: "h-12 w-12 text-sm" };
+  const initials = getAvatarInitials(name);
+  const trimmedSrc = src?.trim() ?? "";
+  const showImage = trimmedSrc.length > 0 && failedSrc !== trimmedSrc;
+
+  const sizes = {
+    sm: "h-7 w-7 text-[11px]",
+    md: "h-9 w-9 text-xs",
+    lg: "h-12 w-12 text-sm",
+    xl: "h-20 w-20 text-xl",
+  };
   const statusColor =
     status === "online" ? "bg-emerald-400" : status === "away" ? "bg-amber-400" : "bg-slate-500";
 
   return (
     <div className="relative inline-flex shrink-0">
       <div
-        style={{ backgroundColor: color }}
+        style={{ backgroundColor: showImage ? undefined : color }}
         className={[
-          "flex items-center justify-center rounded-full font-bold text-white shadow-xs select-none",
+          "flex items-center justify-center overflow-hidden rounded-full font-bold text-white shadow-xs select-none",
           sizes[size],
         ].join(" ")}
       >
-        {initials || "?"}
+        {showImage ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={trimmedSrc}
+            alt={name}
+            onError={() => setFailedSrc(trimmedSrc)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <span>{initials}</span>
+        )}
       </div>
       {status ? (
         <span

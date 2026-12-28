@@ -10,6 +10,7 @@ export interface ServerUserProfile {
   readonly userId: string | null;
   readonly fullName: string;
   readonly email: string;
+  readonly avatarUrl?: string | null;
   readonly authenticated: boolean;
 }
 
@@ -151,7 +152,7 @@ export async function getLandingIsrData(): Promise<LandingIsrData> {
 export async function getInstallIsrData(): Promise<InstallIsrData> {
   return {
     defaultHostUrl: DEFAULT_HOST,
-    defaultSiteKey: "pk_live_your_site_key",
+    defaultSiteKey: "pk_live_demo_site_01",
     supportedFrameworksCount: 8,
   };
 }
@@ -185,9 +186,23 @@ export async function getServerUserProfile(): Promise<ServerUserProfile> {
 
     const { data: profile } = await supabase
       .from("profiles")
-      .select("full_name")
+      .select("full_name, avatar_path")
       .eq("id", user.id)
       .maybeSingle();
+
+    let avatarUrl: string | null = null;
+    const rawAvatarPath =
+      typeof profile?.avatar_path === "string" ? profile.avatar_path.trim() : "";
+    if (rawAvatarPath.startsWith("https://")) {
+      avatarUrl = rawAvatarPath;
+    } else if (rawAvatarPath.length > 0) {
+      const signed = await supabase.storage
+        .from("attachments")
+        .createSignedUrl(rawAvatarPath, 3600);
+      if (!signed.error && signed.data?.signedUrl) {
+        avatarUrl = signed.data.signedUrl;
+      }
+    }
 
     return {
       userId: user.id,
@@ -197,6 +212,7 @@ export async function getServerUserProfile(): Promise<ServerUserProfile> {
         user.email?.split("@")[0] ||
         "",
       email: user.email ?? "",
+      avatarUrl,
       authenticated: true,
     };
   } catch (err) {
@@ -694,7 +710,12 @@ export async function getSiteDiagnosticsData(
  * `get_public_widget_bootstrap` (no site_domains exposed, no fake fallback departments).
  */
 export async function getWidgetSsrData(siteKey: string): Promise<WidgetServerData> {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+  if (
+    siteKey === "pk_live_demo_site_01" ||
+    siteKey === "pk_live_your_site_key" ||
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  ) {
     return { config: null, departments: [] };
   }
 

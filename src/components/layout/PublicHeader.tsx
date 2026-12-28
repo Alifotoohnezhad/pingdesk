@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Code2, Globe, Layers, Moon, Sparkles, Sun, Workflow } from "lucide-react";
 import { PingDeskLogo } from "@/components/brand/PingDeskLogo";
+import { HeaderAccountButton } from "@/components/layout/HeaderAccountButton";
 import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 
@@ -199,14 +200,10 @@ export function PublicHeader() {
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
 
-          <Link href="/login">
-            <Button variant="ghost" size="sm">
-              {dict.nav.login}
-            </Button>
-          </Link>
-          <Link href="/register">
+          <HeaderAccountButton variant="ghost" />
+          <Link href="/demo">
             <Button variant="primary" size="sm">
-              {dict.nav.getStarted}
+              {locale === "fa" ? "دموی زنده" : "Live Demo"}
             </Button>
           </Link>
         </div>

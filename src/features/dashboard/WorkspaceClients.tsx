@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  ArrowLeft,
   BarChart3,
   Bell,
   Building2,
@@ -16,17 +15,16 @@ import {
   CreditCard,
   Globe,
   Inbox,
-  Palette,
+  Moon,
   Pause,
   Play,
   Plus,
   RefreshCw,
   ShieldCheck,
   Star,
+  Sun,
   Terminal,
   Trash2,
-  Users,
-  Wrench,
 } from "lucide-react";
 import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
@@ -34,6 +32,7 @@ import { Badge, Breadcrumb, Card, Progress } from "@/components/ui/DataDisplay";
 import { Input, Switch } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Overlays";
 import { hasWorkspacePermission, type TenantRole } from "@/config/permissions";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 import type {
   AnalyticsServerData,
   BillingServerData,
@@ -47,83 +46,60 @@ import type {
 interface ApiEnvelope<T> {
   readonly success?: boolean;
   readonly data?: T;
-  readonly error?: { readonly message?: string };
+  readonly error?: { readonly code?: string; readonly message?: string };
 }
 
-export function WorkspaceOverviewClient({ data }: { readonly data: WorkspaceOverviewServerData }) {
+export function WorkspaceOverviewClient({
+  data,
+  analytics,
+}: {
+  readonly data: WorkspaceOverviewServerData;
+  readonly analytics?: AnalyticsServerData;
+}) {
   const { locale, t } = useApp();
+  const isFa = locale === "fa";
   const { workspaceSlug, defaultSiteId } = data;
-  const fmt = (n: number) =>
-    locale === "fa" ? n.toLocaleString("fa-IR") : n.toLocaleString("en-US");
+  const fmt = (n: number) => (isFa ? n.toLocaleString("fa-IR") : n.toLocaleString("en-US"));
 
-  const quickActions = defaultSiteId
-    ? [
-        {
-          title: t("صندوق گفتگوی زنده", "Live Support Inbox"),
-          desc: t(
-            "پاسخ‌گویی لحظه‌ای به مشتریان با یادداشت داخلی و پاسخ آماده",
-            "Answer customer chats in real time with internal notes and slash macros",
-          ),
-          href: `/w/${workspaceSlug}/s/${defaultSiteId}/inbox`,
-          icon: Inbox,
-          badge: t(
-            `${fmt(data.activeConversationsCount)} گفتگوی فعال`,
-            `${data.activeConversationsCount} active chats`,
-          ),
-        },
-        {
-          title: t("استودیو ویجت", "Widget Studio"),
-          desc: t(
-            "تنظیم رنگ HEX/RGB/HSL، مدل لانچر و ماژول‌های ویجت",
-            "Customize HEX/RGB/HSL brand colors, launcher styles, and modular toggles",
-          ),
-          href: `/w/${workspaceSlug}/s/${defaultSiteId}/studio`,
-          icon: Palette,
-          badge:
-            data.widgetVersion > 0
-              ? t(`v${data.widgetVersion} منتشرشده`, `v${data.widgetVersion} published`)
-              : t("منتشرنشده", "Unpublished"),
-        },
-        {
-          title: t("تیم و دپارتمان‌ها", "Team & Departments"),
-          desc: t(
-            "فعال‌سازی دپارتمان‌ها و تعیین کارشناس مجزا",
-            "Manage site departments and assign dedicated specialists",
-          ),
-          href: `/w/${workspaceSlug}/s/${defaultSiteId}/team`,
-          icon: Users,
-          badge: t(
-            `${fmt(data.activeDepartmentsCount)} بخش فعال`,
-            `${data.activeDepartmentsCount} active`,
-          ),
-        },
-        {
-          title: t("عیب‌یابی و کد نصب", "Diagnostics & Embed Code"),
-          desc: t(
-            "کپی اسکریپت ویجت و مدیریت دامنه‌های مجاز CSP",
-            "Copy your embed script and manage strict CSP allowed domains",
-          ),
-          href: `/w/${workspaceSlug}/s/${defaultSiteId}/diagnostics`,
-          icon: Wrench,
-          badge: t("تنظیمات دامنه", "Domain rules"),
-        },
-      ]
-    : [];
+  const totalChats = analytics?.available
+    ? analytics.totalConversations
+    : data.activeConversationsCount;
+  const openChats = analytics?.available
+    ? analytics.openConversations
+    : data.openConversationsCount;
+  const pendingChats = analytics?.available ? analytics.pendingConversations : 0;
+  const resolvedChats = analytics?.available ? analytics.resolvedConversations : 0;
+  const resolutionPct = totalChats > 0 ? Math.round((resolvedChats / totalChats) * 100) : 0;
+  const avgFrtSec = analytics?.available
+    ? analytics.avgFirstResponseSeconds
+    : data.avgFirstResponseSeconds;
+  const gaugeRadius = 74;
+  const gaugeArcLen = Math.PI * gaugeRadius;
+  const gaugeFilled = (resolutionPct / 100) * gaugeArcLen;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <Badge tone="primary" dot>
-            {t(`فضای کاری: ${workspaceSlug}`, `Workspace: ${workspaceSlug}`)}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="primary" dot>
+              {t(`فضای کاری: ${workspaceSlug}`, `Workspace: ${workspaceSlug}`)}
+            </Badge>
+            {analytics?.scope ? (
+              <Badge tone="info">
+                {analytics.scope === "SITE"
+                  ? t("دامنه کل سایت", "Site Scope")
+                  : t("دامنه گفتگوهای من", "Self Scope")}
+              </Badge>
+            ) : null}
+          </div>
           <h1 className="mt-2 text-2xl font-extrabold">
-            {t("نمای کلی داشبورد پشتیبانی", "Support Dashboard Overview")}
+            {t("داشبورد نمای کلی و تحلیل عملکرد", "Command Center & SLA Analytics")}
           </h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
             {t(
-              "خلاصه وضعیت واقعی گفتگوها و دسترسی سریع به ابزارهای مدیریت سایت.",
-              "Live summary of active conversations and site management tools.",
+              "نمای یکپارچه آمار واقعی گفتگوها، سرعت پاسخ‌گویی، رضایت مشتریان و دسترسی فوری به ابزارهای پشتیبانی.",
+              "Unified live overview of conversations, response speed, customer satisfaction, and site operations.",
             )}
           </p>
         </div>
@@ -155,40 +131,50 @@ export function WorkspaceOverviewClient({ data }: { readonly data: WorkspaceOver
         </Card>
       ) : (
         <>
+          {/* 4 Real KPI Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
-                label: t("گفتگوهای باز", "Open Conversations"),
-                value: fmt(data.openConversationsCount),
+                label: t("کل گفتگوها", "Total Conversations"),
+                value: fmt(totalChats),
+                sub: t(
+                  `باز: ${fmt(openChats)} • در انتظار: ${fmt(pendingChats)}`,
+                  `Open: ${openChats} • Pending: ${pendingChats}`,
+                ),
                 icon: Inbox,
-                tone: "primary" as const,
               },
               {
-                label: t("میانگین پاسخ اولیه", "Avg. First Response"),
-                value:
-                  data.avgFirstResponseSeconds !== null
-                    ? t(
-                        `${fmt(data.avgFirstResponseSeconds)} ثانیه`,
-                        `${data.avgFirstResponseSeconds}s`,
-                      )
-                    : "—",
+                label: t("میانگین اولین پاسخ (FRT)", "Avg. First Response"),
+                value: avgFrtSec !== null ? t(`${fmt(avgFrtSec)} ثانیه`, `${avgFrtSec}s`) : "—",
+                sub: t("سقف هدف SLA: ۶۰ ثانیه", "SLA target: 60s"),
                 icon: Clock,
-                tone: "success" as const,
               },
               {
-                label: t("رضایت مشتریان", "Customer CSAT"),
+                label: t("رضایت مشتریان (CSAT)", "Customer CSAT"),
                 value:
-                  data.csatPercent !== null
-                    ? `${fmt(data.csatPercent)}${locale === "fa" ? "٪" : "%"}`
-                    : "—",
+                  analytics?.avgCsat !== null && analytics?.avgCsat !== undefined
+                    ? isFa
+                      ? analytics.avgCsat.toLocaleString("fa-IR", { maximumFractionDigits: 2 })
+                      : analytics.avgCsat.toFixed(2)
+                    : data.csatPercent !== null
+                      ? `${fmt(data.csatPercent)}${isFa ? "٪" : "%"}`
+                      : "—",
+                sub: analytics?.available
+                  ? t(
+                      `${fmt(analytics.csatCount)} امتیاز ثبت‌شده`,
+                      `${analytics.csatCount} ratings`,
+                    )
+                  : t("بر اساس نظرسنجی‌ها", "Based on ratings"),
                 icon: BarChart3,
-                tone: "info" as const,
               },
               {
                 label: t("دپارتمان‌های فعال", "Active Departments"),
                 value: fmt(data.activeDepartmentsCount),
+                sub:
+                  data.widgetVersion > 0
+                    ? t(`نسخه ویجت: v${fmt(data.widgetVersion)}`, `Widget: v${data.widgetVersion}`)
+                    : t("ویجت منتشرنشده", "Widget draft"),
                 icon: ShieldCheck,
-                tone: "success" as const,
               },
             ].map((s) => {
               const Icon = s.icon;
@@ -198,43 +184,155 @@ export function WorkspaceOverviewClient({ data }: { readonly data: WorkspaceOver
                     <span className="text-xs text-[var(--text-muted)]">{s.label}</span>
                     <Icon className="h-4 w-4 text-[var(--primary-soft-fg)]" />
                   </div>
-                  <p className="mt-3 text-2xl font-extrabold">{s.value}</p>
+                  <p className="mt-3 text-2xl font-extrabold tabular-nums">{s.value}</p>
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">{s.sub}</p>
                 </Card>
               );
             })}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            {quickActions.map((card) => {
-              const Icon = card.icon;
-              return (
-                <Link key={card.href} href={card.href}>
-                  <Card
-                    elevated
-                    className="group flex h-full flex-col justify-between p-5 transition-all hover:-translate-y-0.5 hover:border-[var(--primary-soft-border)]"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]">
-                          <Icon className="h-5 w-5" />
+          {/* Unified Real-Data Analytics Bento Row */}
+          <div className="grid gap-5 lg:grid-cols-12">
+            <Card elevated className="space-y-4 p-5 sm:p-6 lg:col-span-7">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold sm:text-base">
+                    {t(
+                      "توزیع وضعیت گفتگوها (داده زنده دیتابیس)",
+                      "Live Conversation Status Breakdown",
+                    )}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                    {t(
+                      "نسبت گفتگوهای باز، در انتظار و حل‌شده در سایت فعال شما.",
+                      "Real-time proportion of open, pending, and resolved conversations.",
+                    )}
+                  </p>
+                </div>
+                <Badge tone="neutral">{t(`${fmt(totalChats)} کل`, `${totalChats} total`)}</Badge>
+              </div>
+              <div className="space-y-3.5">
+                {[
+                  {
+                    label: t("گفتگوهای باز", "Open"),
+                    count: openChats,
+                    color: "bg-[#6366F1]",
+                  },
+                  {
+                    label: t("در انتظار پاسخ", "Pending"),
+                    count: pendingChats,
+                    color: "bg-amber-400",
+                  },
+                  {
+                    label: t("حل‌شده", "Resolved"),
+                    count: resolvedChats,
+                    color: "bg-emerald-500",
+                  },
+                ].map((row) => {
+                  const pct = totalChats > 0 ? Math.round((row.count / totalChats) * 100) : 0;
+                  return (
+                    <div key={row.label} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs tabular-nums">
+                        <span className="font-medium text-[var(--text-secondary)]">
+                          {row.label}
                         </span>
-                        <Badge tone="neutral">{card.badge}</Badge>
+                        <span className="font-bold">
+                          {fmt(row.count)}{" "}
+                          <span className="font-normal text-[var(--text-muted)]">
+                            ({fmt(pct)}
+                            {isFa ? "٪" : "%"})
+                          </span>
+                        </span>
                       </div>
-                      <h2 className="mt-4 text-base font-bold group-hover:text-[var(--primary-soft-fg)]">
-                        {card.title}
-                      </h2>
-                      <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                        {card.desc}
-                      </p>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                        <div
+                          style={{ width: `${pct}%` }}
+                          className={`h-full rounded-full transition-all duration-300 ${row.color}`}
+                        />
+                      </div>
                     </div>
-                    <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary-soft-fg)]">
-                      {t("باز کردن بخش", "Open section")}
-                      <ArrowLeft className="h-3.5 w-3.5 ltr:rotate-180" />
-                    </span>
-                  </Card>
-                </Link>
-              );
-            })}
+                  );
+                })}
+              </div>
+            </Card>
+
+            <Card
+              elevated
+              className="flex flex-col items-center justify-between gap-4 p-5 sm:p-6 lg:col-span-5"
+            >
+              <div className="w-full text-start">
+                <h2 className="text-sm font-bold sm:text-base">
+                  {t("نرخ حل‌وفصل و سلامت صف", "Resolution & Queue Health")}
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                  {t(
+                    "محاسبه‌شده مستقیم از دیتابیس سایت فعال",
+                    "Computed live from active site data",
+                  )}
+                </p>
+              </div>
+              <svg viewBox="0 0 200 116" className="h-28 w-52 select-none">
+                <defs>
+                  <linearGradient id="pdRealGauge" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#6366F1" />
+                    <stop offset="100%" stopColor="#10B981" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d={`M ${100 - gaugeRadius} 100 A ${gaugeRadius} ${gaugeRadius} 0 0 1 ${100 + gaugeRadius} 100`}
+                  fill="none"
+                  stroke="currentColor"
+                  className="text-[var(--bg-subtle)]"
+                  strokeWidth="15"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${100 - gaugeRadius} 100 A ${gaugeRadius} ${gaugeRadius} 0 0 1 ${100 + gaugeRadius} 100`}
+                  fill="none"
+                  stroke="url(#pdRealGauge)"
+                  strokeWidth="15"
+                  strokeLinecap="round"
+                  strokeDasharray={`${gaugeFilled} ${gaugeArcLen}`}
+                />
+                <text
+                  x="100"
+                  y="82"
+                  textAnchor="middle"
+                  className="fill-[var(--text-primary)] text-[22px] font-extrabold tabular-nums"
+                >
+                  {fmt(resolutionPct)}
+                  {isFa ? "٪" : "%"}
+                </text>
+                <text
+                  x="100"
+                  y="102"
+                  textAnchor="middle"
+                  className="fill-[var(--text-muted)] text-[11px]"
+                >
+                  {t("نرخ حل‌وفصل گفتگوها", "Resolution Rate")}
+                </text>
+              </svg>
+              <div className="grid w-full grid-cols-3 gap-2 text-center text-xs">
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-2">
+                  <p className="font-extrabold text-[var(--primary-soft-fg)] tabular-nums">
+                    {fmt(openChats)}
+                  </p>
+                  <p className="text-[10px] text-[var(--text-muted)]">{t("باز", "Open")}</p>
+                </div>
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-2">
+                  <p className="font-extrabold text-amber-400 tabular-nums">{fmt(pendingChats)}</p>
+                  <p className="text-[10px] text-[var(--text-muted)]">
+                    {t("در انتظار", "Pending")}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-2">
+                  <p className="font-extrabold text-emerald-400 tabular-nums">
+                    {fmt(resolvedChats)}
+                  </p>
+                  <p className="text-[10px] text-[var(--text-muted)]">{t("حل‌شده", "Resolved")}</p>
+                </div>
+              </div>
+            </Card>
           </div>
         </>
       )}
@@ -253,7 +351,7 @@ export function WorkspaceSitesClient({
   readonly workspaceRole: TenantRole | null;
   readonly initialSites: readonly WorkspaceSiteItem[];
 }) {
-  const { t, pushToast } = useApp();
+  const { locale, t, pushToast } = useApp();
   const [sites, setSites] = useState<readonly WorkspaceSiteItem[]>(initialSites);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -318,8 +416,10 @@ export function WorkspaceSitesClient({
         site_key: string;
       }>;
       if (!res.ok || !json.success || !json.data) {
-        const msg =
-          json.error?.message ?? t("ساخت سایت جدید ناموفق بود.", "Failed to create site.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "ساخت سایت جدید ناموفق بود.",
+          en: "Failed to create site.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -360,8 +460,10 @@ export function WorkspaceSitesClient({
       });
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) {
-        const msg =
-          json.error?.message ?? t("تغییر وضعیت سایت ناموفق بود.", "Failed to change site status.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "تغییر وضعیت سایت ناموفق بود.",
+          en: "Failed to change site status.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -428,7 +530,13 @@ export function WorkspaceSitesClient({
                   <h2 className="text-base font-bold">{s.name}</h2>
                   <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">{s.key}</p>
                 </div>
-                <Badge tone={s.status === "ACTIVE" ? "success" : "warning"}>{s.status}</Badge>
+                <Badge tone={s.status === "ACTIVE" ? "success" : "warning"}>
+                  {s.status === "ACTIVE"
+                    ? t("فعال", "ACTIVE")
+                    : s.status === "PAUSED"
+                      ? t("متوقف", "PAUSED")
+                      : t("آرشیوشده", "ARCHIVED")}
+                </Badge>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -528,7 +636,20 @@ export function WorkspacesListClient({
   readonly initialWorkspaces: readonly WorkspaceListItem[];
 }) {
   const router = useRouter();
-  const { t } = useApp();
+  const { locale, t } = useApp();
+  const fmt = (n: number) =>
+    locale === "fa" ? n.toLocaleString("fa-IR") : n.toLocaleString("en-US");
+  const roleLabel = (role: string) => {
+    if (locale !== "fa") return role;
+    const map: Record<string, string> = {
+      OWNER: "مالک",
+      ADMIN: "مدیر",
+      SUPERVISOR: "سرپرست",
+      AGENT: "پشتیبان",
+      VIEWER: "مشاهده‌گر",
+    };
+    return map[role] ?? role;
+  };
 
   return (
     <div className="space-y-6">
@@ -570,11 +691,11 @@ export function WorkspacesListClient({
                     <Building2 className="h-4 w-4 text-[var(--primary-soft-fg)]" />
                     {ws.name}
                   </span>
-                  <Badge tone="primary">{ws.role}</Badge>
+                  <Badge tone="primary">{roleLabel(ws.role)}</Badge>
                 </div>
                 <p className="font-mono text-xs text-[var(--text-muted)]">/{ws.slug}</p>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  {t(`${ws.sitesCount} وب‌سایت`, `${ws.sitesCount} site(s)`)}
+                  {t(`${fmt(ws.sitesCount)} وب‌سایت`, `${ws.sitesCount} site(s)`)}
                 </p>
               </Card>
             </Link>
@@ -615,8 +736,10 @@ export function WorkspaceNotificationsClient({
       >;
       if (!res.ok || !json.success || !Array.isArray(json.data)) {
         setErrorMsg(
-          json.error?.message ??
-            t("بارگذاری اعلان‌ها ناموفق بود.", "Failed to load notifications."),
+          localizeApiError(json.error, locale, {
+            fa: "بارگذاری اعلان‌ها ناموفق بود.",
+            en: "Failed to load notifications.",
+          }),
         );
         return;
       }
@@ -650,8 +773,10 @@ export function WorkspaceNotificationsClient({
       });
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) {
-        const msg =
-          json.error?.message ?? t("ثبت وضعیت خوانده‌شده ناموفق بود.", "Failed to mark as read.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "ثبت وضعیت خوانده‌شده ناموفق بود.",
+          en: "Failed to mark as read.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -877,7 +1002,10 @@ export function SiteAnalyticsClient({
       >;
       if (!res.ok || !json.success || !json.data) {
         setErrorMsg(
-          json.error?.message ?? t("بروزرسانی آمار ناموفق بود.", "Failed to refresh analytics."),
+          localizeApiError(json.error, locale, {
+            fa: "بروزرسانی آمار ناموفق بود.",
+            en: "Failed to refresh analytics.",
+          }),
         );
         return;
       }
@@ -941,54 +1069,112 @@ export function SiteAnalyticsClient({
           )}
         </Card>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card elevated className="p-5">
-            <p className="text-xs text-[var(--text-muted)]">
-              {t("کل گفتگوها", "Total Conversations")}
-            </p>
-            <p className="mt-2 text-2xl font-extrabold">{fmt(analytics.totalConversations)}</p>
-            <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-              {t(
-                `باز: ${fmt(analytics.openConversations)} • در انتظار: ${fmt(analytics.pendingConversations)} • حل‌شده: ${fmt(analytics.resolvedConversations)}`,
-                `Open: ${analytics.openConversations} • Pending: ${analytics.pendingConversations} • Resolved: ${analytics.resolvedConversations}`,
-              )}
-            </p>
-          </Card>
+        <div className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card elevated className="p-5">
+              <p className="text-xs text-[var(--text-muted)]">
+                {t("کل گفتگوها", "Total Conversations")}
+              </p>
+              <p className="mt-2 text-2xl font-extrabold tabular-nums">
+                {fmt(analytics.totalConversations)}
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                {t(
+                  `باز: ${fmt(analytics.openConversations)} • در انتظار: ${fmt(analytics.pendingConversations)} • حل‌شده: ${fmt(analytics.resolvedConversations)}`,
+                  `Open: ${analytics.openConversations} • Pending: ${analytics.pendingConversations} • Resolved: ${analytics.resolvedConversations}`,
+                )}
+              </p>
+            </Card>
 
-          <Card elevated className="p-5">
-            <p className="text-xs text-[var(--text-muted)]">
-              {t("میانگین اولین پاسخ", "Avg. First Response")}
-            </p>
-            <p className="mt-2 text-2xl font-extrabold">
-              {t(
-                `${fmt(analytics.avgFirstResponseSeconds)} ثانیه`,
-                `${analytics.avgFirstResponseSeconds}s`,
-              )}
-            </p>
-          </Card>
+            <Card elevated className="p-5">
+              <p className="text-xs text-[var(--text-muted)]">
+                {t("میانگین اولین پاسخ", "Avg. First Response")}
+              </p>
+              <p className="mt-2 text-2xl font-extrabold tabular-nums">
+                {t(
+                  `${fmt(analytics.avgFirstResponseSeconds)} ثانیه`,
+                  `${analytics.avgFirstResponseSeconds}s`,
+                )}
+              </p>
+            </Card>
 
-          <Card elevated className="p-5">
-            <p className="text-xs text-[var(--text-muted)]">
-              {t("میانگین رضایت (CSAT)", "Avg. CSAT")}
-            </p>
-            <p className="mt-2 flex items-center gap-1.5 text-2xl font-extrabold">
-              <Star className="h-5 w-5 text-amber-400" />
-              {analytics.avgCsat !== null ? analytics.avgCsat.toFixed(2) : "—"}
-            </p>
-            <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-              {t(`${fmt(analytics.csatCount)} رأی ثبت‌شده`, `${analytics.csatCount} rating(s)`)}
-            </p>
-          </Card>
+            <Card elevated className="p-5">
+              <p className="text-xs text-[var(--text-muted)]">
+                {t("میانگین رضایت (CSAT)", "Avg. CSAT")}
+              </p>
+              <p className="mt-2 flex items-center gap-1.5 text-2xl font-extrabold tabular-nums">
+                <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
+                {analytics.avgCsat !== null
+                  ? locale === "fa"
+                    ? analytics.avgCsat.toLocaleString("fa-IR", { maximumFractionDigits: 2 })
+                    : analytics.avgCsat.toFixed(2)
+                  : "—"}
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                {t(`${fmt(analytics.csatCount)} رأی ثبت‌شده`, `${analytics.csatCount} rating(s)`)}
+              </p>
+            </Card>
 
-          <Card elevated className="p-5">
-            <p className="text-xs text-[var(--text-muted)]">
-              {t("نرخ حل‌وفصل", "Resolution Rate")}
-            </p>
-            <p className="mt-2 text-2xl font-extrabold">
-              {analytics.totalConversations > 0
-                ? `${Math.round((analytics.resolvedConversations / analytics.totalConversations) * 100)}%`
-                : "—"}
-            </p>
+            <Card elevated className="p-5">
+              <p className="text-xs text-[var(--text-muted)]">
+                {t("نرخ حل‌وفصل", "Resolution Rate")}
+              </p>
+              <p className="mt-2 text-2xl font-extrabold tabular-nums">
+                {analytics.totalConversations > 0
+                  ? `${fmt(Math.round((analytics.resolvedConversations / analytics.totalConversations) * 100))}${locale === "fa" ? "٪" : "%"}`
+                  : "—"}
+              </p>
+            </Card>
+          </div>
+
+          <Card elevated className="space-y-4 p-5">
+            <h2 className="text-sm font-bold">
+              {t("توزیع وضعیت گفتگوها (داده واقعی دیتابیس)", "Conversation Status Distribution")}
+            </h2>
+            <div className="space-y-3">
+              {[
+                {
+                  label: t("گفتگوهای باز", "Open"),
+                  count: analytics.openConversations,
+                  color: "bg-[#6366F1]",
+                },
+                {
+                  label: t("در انتظار پاسخ", "Pending"),
+                  count: analytics.pendingConversations,
+                  color: "bg-amber-400",
+                },
+                {
+                  label: t("حل‌شده", "Resolved"),
+                  count: analytics.resolvedConversations,
+                  color: "bg-emerald-500",
+                },
+              ].map((row) => {
+                const pct =
+                  analytics.totalConversations > 0
+                    ? Math.round((row.count / analytics.totalConversations) * 100)
+                    : 0;
+                return (
+                  <div key={row.label} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs tabular-nums">
+                      <span className="font-medium text-[var(--text-secondary)]">{row.label}</span>
+                      <span className="font-bold">
+                        {fmt(row.count)}{" "}
+                        <span className="font-normal text-[var(--text-muted)]">
+                          ({fmt(pct)}
+                          {locale === "fa" ? "٪" : "%"})
+                        </span>
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                      <div
+                        style={{ width: `${pct}%` }}
+                        className={`h-full rounded-full transition-all duration-300 ${row.color}`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </Card>
         </div>
       )}
@@ -1003,7 +1189,7 @@ export function SiteDiagnosticsClient({
   readonly workspaceSlug: string;
   readonly diagnostics: DiagnosticsServerData;
 }) {
-  const { t, pushToast } = useApp();
+  const { locale, t, pushToast } = useApp();
   const [domains, setDomains] = useState(diagnostics.allowedDomains);
   const [newHost, setNewHost] = useState("");
   const [allowSubdomains, setAllowSubdomains] = useState(false);
@@ -1036,7 +1222,10 @@ export function SiteDiagnosticsClient({
         allow_subdomains: boolean;
       }>;
       if (!res.ok || !json.success || !json.data) {
-        const msg = json.error?.message ?? t("ثبت دامنه ناموفق بود.", "Failed to add domain.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "ثبت دامنه ناموفق بود.",
+          en: "Failed to add domain.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -1075,7 +1264,10 @@ export function SiteDiagnosticsClient({
       });
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) {
-        const msg = json.error?.message ?? t("حذف دامنه ناموفق بود.", "Failed to remove domain.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "حذف دامنه ناموفق بود.",
+          en: "Failed to remove domain.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -1222,7 +1414,8 @@ export function SiteDiagnosticsClient({
 }
 
 export function WorkspaceSettingsClient({ workspaceSlug }: { readonly workspaceSlug: string }) {
-  const { t } = useApp();
+  const { locale, theme, setLocale, setTheme, t } = useApp();
+  const isFa = locale === "fa";
 
   return (
     <div className="space-y-6">
@@ -1230,19 +1423,137 @@ export function WorkspaceSettingsClient({ workspaceSlug }: { readonly workspaceS
         <Breadcrumb
           items={[
             { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-            { label: t("تنظیمات فضای کاری", "Workspace Settings") },
+            { label: t("تنظیمات", "Settings") },
           ]}
         />
         <h1 className="mt-2 text-2xl font-extrabold">
-          {t("تنظیمات فضای کاری", "Workspace Settings")}
+          {t("تنظیمات ظاهر، زبان و فضای کاری", "Appearance, Language & Workspace Settings")}
         </h1>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
+          {t(
+            "انتخاب حالت تیره/روشن، زبان رابط کاربری و دسترسی به تنظیمات امنیت و فضای کاری.",
+            "Choose dark/light theme, interface language, and workspace security controls.",
+          )}
+        </p>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card elevated className="space-y-4 p-6">
+          <div>
+            <h2 className="text-sm font-bold">{t("تم رابط کاربری", "Interface Theme")}</h2>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {t(
+                "حالت تیره Obsidian (پیش‌فرض) یا حالت روشن را انتخاب کنید.",
+                "Switch between Obsidian Dark (default) and Light mode.",
+              )}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setTheme("dark")}
+              className={[
+                "cursor-pointer rounded-2xl border p-4 text-start transition-all",
+                theme === "dark"
+                  ? "border-[var(--primary-border)] bg-[var(--primary-soft-bg)] ring-1 ring-[var(--primary-soft-border)]"
+                  : "border-[var(--border-default)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]",
+              ].join(" ")}
+            >
+              <div className="mb-3 flex h-14 flex-col justify-between rounded-xl border border-white/10 bg-[#090B10] p-2">
+                <span className="h-1.5 w-10 rounded bg-white/25" />
+                <span className="h-2.5 w-14 rounded bg-[#6366F1]/75" />
+              </div>
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="flex items-center gap-1.5">
+                  <Moon className="h-3.5 w-3.5 text-[var(--primary-soft-fg)]" />
+                  {t("حالت تیره", "Dark Mode")}
+                </span>
+                {theme === "dark" ? (
+                  <Check className="h-4 w-4 text-[var(--primary-soft-fg)]" />
+                ) : null}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme("light")}
+              className={[
+                "cursor-pointer rounded-2xl border p-4 text-start transition-all",
+                theme === "light"
+                  ? "border-[var(--primary-border)] bg-[var(--primary-soft-bg)] ring-1 ring-[var(--primary-soft-border)]"
+                  : "border-[var(--border-default)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]",
+              ].join(" ")}
+            >
+              <div className="mb-3 flex h-14 flex-col justify-between rounded-xl border border-slate-200 bg-white p-2">
+                <span className="h-1.5 w-10 rounded bg-slate-300" />
+                <span className="h-2.5 w-14 rounded bg-[#4F46E5]/80" />
+              </div>
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="flex items-center gap-1.5">
+                  <Sun className="h-3.5 w-3.5 text-amber-400" />
+                  {t("حالت روشن", "Light Mode")}
+                </span>
+                {theme === "light" ? (
+                  <Check className="h-4 w-4 text-[var(--primary-soft-fg)]" />
+                ) : null}
+              </div>
+            </button>
+          </div>
+        </Card>
+
+        <Card elevated className="space-y-4 p-6">
+          <div>
+            <h2 className="text-sm font-bold">
+              {t("زبان و جهت صفحه", "Language & Layout Direction")}
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {t(
+                "تغییر زبان کل رابط کاربری، نمودارها و جهت RTL/LTR.",
+                "Switch language, numerals, and RTL/LTR direction across the panel.",
+              )}
+            </p>
+          </div>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setLocale("fa")}
+              className={[
+                "flex w-full cursor-pointer items-center justify-between rounded-2xl border px-4 py-3 text-start transition-all",
+                isFa
+                  ? "border-[var(--primary-border)] bg-[var(--primary-soft-bg)] ring-1 ring-[var(--primary-soft-border)]"
+                  : "border-[var(--border-default)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]",
+              ].join(" ")}
+            >
+              <span className="flex items-center gap-2.5 text-xs font-bold">
+                <Globe className="h-4 w-4 text-[var(--primary-soft-fg)]" />
+                فارسی (راست‌به‌چپ — RTL)
+              </span>
+              {isFa ? <Badge tone="primary">{t("فعال", "Active")}</Badge> : null}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLocale("en")}
+              className={[
+                "flex w-full cursor-pointer items-center justify-between rounded-2xl border px-4 py-3 text-start transition-all",
+                !isFa
+                  ? "border-[var(--primary-border)] bg-[var(--primary-soft-bg)] ring-1 ring-[var(--primary-soft-border)]"
+                  : "border-[var(--border-default)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]",
+              ].join(" ")}
+            >
+              <span className="flex items-center gap-2.5 text-xs font-bold">
+                <Globe className="h-4 w-4 text-[var(--primary-soft-fg)]" />
+                English (Left-to-Right — LTR)
+              </span>
+              {!isFa ? <Badge tone="primary">{t("فعال", "Active")}</Badge> : null}
+            </button>
+          </div>
+        </Card>
       </div>
 
       <Card elevated className="space-y-4 p-6">
         <p className="text-xs text-[var(--text-secondary)]">
           {t(
-            `شناسه فضای کاری فعلی: ${workspaceSlug}. برای مدیریت سایت‌ها، دامنه‌های مجاز یا تنظیمات حساب کاربری از بخش‌های زیر استفاده کنید.`,
-            `Current workspace slug: ${workspaceSlug}. Manage sites, allowed domains, or personal account security below.`,
+            `شناسه فضای کاری فعلی: ${workspaceSlug}. برای مدیریت سایت‌ها، دامنه‌های مجاز یا تنظیمات حساب کاربری و امنیت (TOTP MFA / نشست‌ها) از بخش‌های زیر استفاده کنید.`,
+            `Current workspace slug: ${workspaceSlug}. Manage sites, allowed domains, or personal account security (TOTP MFA / sessions) below.`,
           )}
         </p>
         <div className="flex flex-wrap gap-2.5">
@@ -1251,6 +1562,9 @@ export function WorkspaceSettingsClient({ workspaceSlug }: { readonly workspaceS
           </Link>
           <Link href="/settings/profile">
             <Button variant="secondary">{t("پروفایل و امنیت حساب", "Profile & Security")}</Button>
+          </Link>
+          <Link href="/settings/notifications">
+            <Button variant="secondary">{t("ترجیحات اعلان‌ها", "Notification Preferences")}</Button>
           </Link>
           <Link href={`/w/${workspaceSlug}/billing`}>
             <Button variant="secondary">{t("وضعیت اشتراک", "Billing Status")}</Button>

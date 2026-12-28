@@ -43,7 +43,34 @@ export async function GET() {
       throw new AppError({ code: "NOT_FOUND", message: "Profile not found.", statusCode: 404 });
     }
 
-    return NextResponse.json(createSuccessResponse(data, requestId));
+    let avatarUrl: string | null = null;
+    if (typeof data.avatar_path === "string" && data.avatar_path.trim().length > 0) {
+      if (data.avatar_path.startsWith("https://")) {
+        avatarUrl = data.avatar_path;
+      } else {
+        const signed = await supabase.storage
+          .from("attachments")
+          .createSignedUrl(data.avatar_path, 3600);
+        if (!signed.error && signed.data?.signedUrl) {
+          avatarUrl = signed.data.signedUrl;
+        }
+      }
+    }
+
+    return NextResponse.json(
+      createSuccessResponse(
+        {
+          id: data.id,
+          email: data.email,
+          full_name: data.full_name,
+          avatar_url: avatarUrl,
+          locale: data.locale,
+          theme: data.theme,
+          updated_at: data.updated_at,
+        },
+        requestId,
+      ),
+    );
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
     return NextResponse.json(safe.body, { status: safe.statusCode });
