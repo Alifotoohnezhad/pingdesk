@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import { logEvent } from "@/lib/logging/logger";
+import { isAttachmentAntivirusEnabled } from "@/lib/security/attachment-gate";
 import { validateUploadedFile } from "@/lib/security/file-validation";
 import type { OutboxEventRow } from "@/types/database";
 
@@ -234,6 +235,18 @@ async function processAttachmentMalwareScan(
     bytes,
   });
   const malicious = !validation.ok || hasMaliciousBinarySignature(bytes);
+
+  // Structural validation (MIME, Magic Bytes, EICAR) is NOT a substitute for real antivirus scanning.
+  // Never promote a file to CLEAN unless real antivirus scanning is explicitly enabled.
+  if (!malicious && !isAttachmentAntivirusEnabled()) {
+    throw new OutboxProcessingError({
+      code: "ANTIVIRUS_ENGINE_UNAVAILABLE",
+      message:
+        "Real antivirus scanning engine is not enabled; structural checks cannot mark attachments CLEAN.",
+      retryable: false,
+    });
+  }
+
   const nextScanStatus = malicious ? "INFECTED" : "CLEAN";
 
   const { error: updateErr } = await admin

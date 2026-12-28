@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
 import { enforceRateLimit } from "@/lib/rate-limit/distributed-limiter";
 import { RATE_LIMIT_POLICIES } from "@/lib/rate-limit/rate-limiter";
+import { assertAttachmentsEnabled } from "@/lib/security/attachment-gate";
 import { validateUploadedFile } from "@/lib/security/file-validation";
 import { assertMutationCsrf, requireAuthenticatedUser } from "@/lib/security/server-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest) {
   try {
     assertMutationCsrf(req);
     const user = await requireAuthenticatedUser();
+    assertAttachmentsEnabled();
 
     const rl = await enforceRateLimit(RATE_LIMIT_POLICIES.UPLOAD_TENANT, `avatar:${user.userId}`);
     if (!rl.allowed) {
@@ -121,6 +123,9 @@ export async function POST(req: NextRequest) {
     );
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
-    return NextResponse.json(safe.body, { status: safe.statusCode });
+    return NextResponse.json(safe.body, {
+      status: safe.statusCode,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 }

@@ -50,6 +50,7 @@ const serverEnvSchema = z
     UPSTASH_REDIS_REST_URL: z.string().url().or(z.literal("")).optional(),
     UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
     WORKER_CRON_SECRET: z.string().min(32).optional(),
+    ATTACHMENTS_ANTIVIRUS_ENABLED: z.enum(["true", "false"]).optional().default("false"),
   })
   .superRefine((data, ctx) => {
     // Upstash URL and Token must always be configured as a complete pair

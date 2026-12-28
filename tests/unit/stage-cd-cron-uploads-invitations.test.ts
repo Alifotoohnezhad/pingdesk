@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   enforceRateLimitMock,
@@ -53,8 +53,11 @@ import { POST as uploadPost } from "@/app/api/v1/uploads/route";
 import { GET as workerGet, POST as workerPost } from "@/app/api/v1/worker/outbox/route";
 
 describe("Stage C & D — Cron (H-5), Uploads Rate Limit (H-3) & Invitations Acceptance (C-2)", () => {
+  const prevAvEnabled = process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    delete process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
     getServerEnvMock.mockReturnValue({
       NODE_ENV: "test",
       NEXT_PUBLIC_APP_URL: "https://pingdesk.test",
@@ -68,21 +71,30 @@ describe("Stage C & D — Cron (H-5), Uploads Rate Limit (H-3) & Invitations Acc
     });
   });
 
-  it("H-5: vercel.json configures cron schedule for /api/v1/worker/outbox without secrets", () => {
-    const raw = fs.readFileSync(path.resolve(process.cwd(), "vercel.json"), "utf8");
-    const parsed = JSON.parse(raw) as { crons?: Array<{ path: string; schedule: string }> };
-    expect(parsed.crons).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          path: "/api/v1/worker/outbox",
-          schedule: expect.any(String),
-        }),
-      ]),
-    );
-    expect(raw).not.toMatch(/secret|bearer|token/i);
+  afterEach(() => {
+    if (prevAvEnabled === undefined) delete process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
+    else process.env.ATTACHMENTS_ANTIVIRUS_ENABLED = prevAvEnabled;
   });
 
-  it("H-5: Outbox worker accepts Vercel Cron GET & POST only with valid Bearer secret and rejects query secrets", async () => {
+  it("H-5: vercel.json omits Hobby-incompatible per-minute crons and GitHub Actions schedules Outbox Worker securely", () => {
+    const raw = fs.readFileSync(path.resolve(process.cwd(), "vercel.json"), "utf8");
+    const parsed = JSON.parse(raw) as { crons?: Array<{ path: string; schedule: string }> };
+    expect(parsed.crons).toBeUndefined();
+    expect(raw).not.toMatch(/secret|bearer|token/i);
+
+    const workflowPath = path.resolve(process.cwd(), ".github/workflows/outbox-worker-cron.yml");
+    const workflow = fs.readFileSync(workflowPath, "utf8");
+    expect(workflow).toContain("*/5 * * * *");
+    expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).toContain("cancel-in-progress: false");
+    expect(workflow).toContain("secrets.PINGDESK_APP_URL");
+    expect(workflow).toContain("secrets.WORKER_CRON_SECRET");
+    expect(workflow).toContain("Authorization: Bearer");
+    expect(workflow).toContain("/api/v1/worker/outbox");
+    expect(workflow).not.toMatch(/\?(secret|token|cron_secret)=/i);
+  });
+
+  it("H-5: Outbox worker accepts GET & POST only with valid Bearer secret and rejects query secrets even with Bearer header", async () => {
     createSupabaseAdminClientMock.mockReturnValue({
       rpc: vi.fn().mockResolvedValue({ data: [], error: null }),
     });
@@ -96,6 +108,19 @@ describe("Stage C & D — Cron (H-5), Uploads Rate Limit (H-3) & Invitations Acc
       ),
     );
     expect(querySecret.status).toBe(401);
+
+    const querySecretWithBearer = await workerPost(
+      new NextRequest(
+        "https://pingdesk.test/api/v1/worker/outbox?secret=cron_secret_0123456789abcdef0123456789abcdef",
+        {
+          method: "POST",
+          headers: {
+            authorization: "Bearer cron_secret_0123456789abcdef0123456789abcdef",
+          },
+        },
+      ),
+    );
+    expect(querySecretWithBearer.status).toBe(401);
 
     const wrongSecret = await workerPost(
       new NextRequest("https://pingdesk.test/api/v1/worker/outbox", {
@@ -114,9 +139,22 @@ describe("Stage C & D — Cron (H-5), Uploads Rate Limit (H-3) & Invitations Acc
     );
     expect(validCronGet.status).toBe(200);
     expect(validCronGet.headers.get("cache-control")).toContain("no-store");
+
+    const validCronPost = await workerPost(
+      new NextRequest("https://pingdesk.test/api/v1/worker/outbox", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer cron_secret_0123456789abcdef0123456789abcdef",
+        },
+      }),
+    );
+    expect(validCronPost.status).toBe(200);
+    expect(validCronPost.headers.get("cache-control")).toContain("no-store");
   });
 
-  it("H-3: POST /api/v1/uploads enforces UPLOAD_TENANT rate limit with 429 + Retry-After", async () => {
+  it("H-3: POST /api/v1/uploads enforces UPLOAD_TENANT rate limit with 429 + Retry-After when antivirus gate is enabled", async () => {
+    process.env.ATTACHMENTS_ANTIVIRUS_ENABLED = "true";
+    requireAuthenticatedUserMock.mockResolvedValue({ userId: "user-1", email: "agent@test.dev" });
     requireTenantPermissionMock.mockResolvedValue({
       userId: "user-1",
       workspaceId: "ws-1",

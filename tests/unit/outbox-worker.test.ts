@@ -204,8 +204,12 @@ function makeBaseState(overrides: Partial<MockState>): MockState {
 }
 
 describe("Outbox Worker Backoff, Lease Fencing & Real Processors", () => {
+  const prevAvEnabled = process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
+
   afterEach(() => {
     vi.restoreAllMocks();
+    if (prevAvEnabled === undefined) delete process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
+    else process.env.ATTACHMENTS_ANTIVIRUS_ENABLED = prevAvEnabled;
   });
 
   it("grows exponentially with bounded jitter and caps at 30 minutes + 20% jitter", () => {
@@ -227,7 +231,42 @@ describe("Outbox Worker Backoff, Lease Fencing & Real Processors", () => {
     expect(verifyCronSecret("secret-token-1234", undefined)).toBe(false);
   });
 
-  it("scans clean PNG attachment via ATTACHMENT_MALWARE_SCAN and only then marks COMPLETED", async () => {
+  it("refuses to mark attachments CLEAN when real antivirus engine gate is disabled", async () => {
+    delete process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
+    const evt = makeEvent({
+      event_type: "ATTACHMENT_MALWARE_SCAN",
+      payload: {
+        attachmentId: ATT_ID,
+        siteId: SITE_ID,
+        conversationId: CONV_ID,
+        storagePath: `${WS_ID}/${SITE_ID}/${CONV_ID}/file.png`,
+        fileName: "screenshot.png",
+        mimeType: "image/png",
+        sizeBytes: VALID_PNG.byteLength,
+      },
+    });
+    const state = makeBaseState({
+      claimed: [evt],
+      liveOutboxRow: { ...evt },
+      storageBytes: VALID_PNG,
+    });
+
+    const summary = await processOutboxBatch({
+      admin: createFakeOutboxAdmin(state),
+      workerId: "worker-test",
+    });
+
+    expect(summary.completed).toBe(0);
+    expect(summary.deadLettered).toBe(1);
+    expect(state.attachmentUpdates).toHaveLength(0);
+    expect(state.attachmentScanStatus).toBe("PENDING_SCAN");
+    expect(String(state.outboxUpdates[0]?.["last_error"])).toContain(
+      "ANTIVIRUS_ENGINE_UNAVAILABLE",
+    );
+  });
+
+  it("scans clean PNG attachment via ATTACHMENT_MALWARE_SCAN when antivirus gate is enabled and only then marks COMPLETED", async () => {
+    process.env.ATTACHMENTS_ANTIVIRUS_ENABLED = "true";
     const evt = makeEvent({
       event_type: "ATTACHMENT_MALWARE_SCAN",
       payload: {
@@ -320,6 +359,7 @@ describe("Outbox Worker Backoff, Lease Fencing & Real Processors", () => {
   });
 
   it("prevents stale Worker A from overwriting Worker B's COMPLETED row after lease expiry (fencing token)", async () => {
+    process.env.ATTACHMENTS_ANTIVIRUS_ENABLED = "true";
     // Worker A claimed attempt=1 with locked_by='worker-A', then stalled while Worker B finished attempt=2 -> COMPLETED
     const staleWorkerAEvent = makeEvent({
       event_type: "ATTACHMENT_MALWARE_SCAN",

@@ -1,7 +1,12 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ATTACHMENTS_DISABLED_CODE,
+  getAttachmentsTemporarilyUnavailableMessage,
+} from "@/lib/security/attachment-messages";
 import type { TenantContext } from "@/types/domain";
 
+const mockRequireAuthenticatedUser = vi.fn();
 const mockRequireTenantPermission = vi.fn();
 const mockAssertMutationCsrf = vi.fn();
 const mockCreateSignedUrl = vi.fn();
@@ -19,6 +24,7 @@ let deletedAttachmentIds: string[] = [];
 
 vi.mock("@/lib/security/server-auth", () => ({
   assertMutationCsrf: (...args: unknown[]) => mockAssertMutationCsrf(...args),
+  requireAuthenticatedUser: (...args: unknown[]) => mockRequireAuthenticatedUser(...args),
   requireTenantPermission: (...args: unknown[]) => mockRequireTenantPermission(...args),
 }));
 
@@ -135,6 +141,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   })),
 }));
 
+import { POST as avatarPost } from "@/app/api/v1/settings/profile/avatar/route";
 import { GET, POST } from "@/app/api/v1/uploads/route";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
@@ -152,9 +159,16 @@ const CTX: TenantContext = {
 };
 
 describe("Attachment Upload & Fail-Closed Download Security", () => {
+  const prevAvEnabled = process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    delete process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
     mockAssertMutationCsrf.mockReturnValue(undefined);
+    mockRequireAuthenticatedUser.mockResolvedValue({
+      userId: USER_ID,
+      email: "agent@pingdesk.test",
+    });
     mockRequireTenantPermission.mockResolvedValue(CTX);
     mockCreateSignedUrl.mockResolvedValue({
       data: { signedUrl: "https://storage.example/signed?token=abc" },
@@ -164,6 +178,83 @@ describe("Attachment Upload & Fail-Closed Download Security", () => {
     mockStorageRemove.mockResolvedValue({ data: [], error: null });
     mockOutboxInsertError = null;
     deletedAttachmentIds = [];
+  });
+
+  afterEach(() => {
+    if (prevAvEnabled === undefined) delete process.env.ATTACHMENTS_ANTIVIRUS_ENABLED;
+    else process.env.ATTACHMENTS_ANTIVIRUS_ENABLED = prevAvEnabled;
+  });
+
+  it("disables new attachment uploads by default with HTTP 503 ATTACHMENTS_DISABLED and never touches Storage", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+    const form = new FormData();
+    form.set("workspaceId", WS_ID);
+    form.set("siteId", SITE_ID);
+    form.set("conversationId", CONV_ID);
+    form.set("file", new File([pngBytes], "pic.png", { type: "image/png" }));
+
+    const req = new NextRequest("https://app.pingdesk.test/api/v1/uploads", {
+      method: "POST",
+      body: form,
+    });
+
+    const res = await POST(req);
+    const json = (await res.json()) as {
+      success: boolean;
+      error?: { code?: string; message?: string };
+    };
+    expect(res.status).toBe(503);
+    expect(json.success).toBe(false);
+    expect(json.error?.code).toBe(ATTACHMENTS_DISABLED_CODE);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(mockStorageUpload).not.toHaveBeenCalled();
+  });
+
+  it("blocks alternative avatar upload route with HTTP 503 ATTACHMENTS_DISABLED when antivirus gate is off", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+    const form = new FormData();
+    form.set("file", new File([pngBytes], "avatar.png", { type: "image/png" }));
+
+    const req = new NextRequest("https://app.pingdesk.test/api/v1/settings/profile/avatar", {
+      method: "POST",
+      body: form,
+    });
+
+    const res = await avatarPost(req);
+    const json = (await res.json()) as { success: boolean; error?: { code?: string } };
+    expect(res.status).toBe(503);
+    expect(json.success).toBe(false);
+    expect(json.error?.code).toBe(ATTACHMENTS_DISABLED_CODE);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(mockStorageUpload).not.toHaveBeenCalled();
+  });
+
+  it("denies downloading even CLEAN-labeled rows with 503 ATTACHMENTS_DISABLED while real antivirus gate is off", async () => {
+    mockAttachmentRow = {
+      id: ATT_ID,
+      conversation_id: CONV_ID,
+      storage_path: `${WS_ID}/${SITE_ID}/${CONV_ID}/file.png`,
+      scan_status: "CLEAN",
+    };
+
+    const req = new NextRequest(
+      `https://app.pingdesk.test/api/v1/uploads?workspaceId=${WS_ID}&siteId=${SITE_ID}&attachmentId=${ATT_ID}`,
+    );
+    const res = await GET(req);
+    const json = (await res.json()) as { success: boolean; error?: { code?: string } };
+    expect(res.status).toBe(503);
+    expect(json.error?.code).toBe(ATTACHMENTS_DISABLED_CODE);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(mockCreateSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("provides clear Persian and English temporarily-unavailable attachment notices", () => {
+    const faMsg = getAttachmentsTemporarilyUnavailableMessage("fa");
+    const enMsg = getAttachmentsTemporarilyUnavailableMessage("en");
+    expect(faMsg).toContain("موقت");
+    expect(faMsg).toContain("آنتی‌ویروس");
+    expect(enMsg.toLowerCase()).toContain("temporarily unavailable");
+    expect(enMsg.toLowerCase()).toContain("antivirus");
   });
 
   it("blocks download of PENDING_SCAN attachments (409) and never issues a Signed URL", async () => {
@@ -200,7 +291,8 @@ describe("Attachment Upload & Fail-Closed Download Security", () => {
     }
   });
 
-  it("issues short-lived Signed URL ONLY when attachment scan_status is CLEAN", async () => {
+  it("issues short-lived Signed URL ONLY when antivirus gate is enabled AND attachment scan_status is CLEAN", async () => {
+    process.env.ATTACHMENTS_ANTIVIRUS_ENABLED = "true";
     mockAttachmentRow = {
       id: ATT_ID,
       conversation_id: CONV_ID,
@@ -217,7 +309,8 @@ describe("Attachment Upload & Fail-Closed Download Security", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("rolls back both Storage object and DB attachment row if outbox scan enqueue fails", async () => {
+  it("rolls back both Storage object and DB attachment row if outbox scan enqueue fails (when gate enabled)", async () => {
+    process.env.ATTACHMENTS_ANTIVIRUS_ENABLED = "true";
     mockOutboxInsertError = { message: "outbox insert failure" };
 
     const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);

@@ -20,6 +20,19 @@ async function handleWorkerInvocation(req: NextRequest) {
     const authHeader = req.headers.get("authorization");
     const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
 
+    // Strictly reject secrets passed via URL query string (even if Authorization header is also set)
+    if (
+      req.nextUrl.searchParams.has("secret") ||
+      req.nextUrl.searchParams.has("token") ||
+      req.nextUrl.searchParams.has("cron_secret")
+    ) {
+      throw new AppError({
+        code: "UNAUTHORIZED",
+        message: "Worker credentials must only be provided via the Authorization Bearer header.",
+        statusCode: 401,
+      });
+    }
+
     // Never accept secret via URL query string; strictly require Bearer header
     if (!verifyCronSecret(token, env.WORKER_CRON_SECRET)) {
       throw new AppError({

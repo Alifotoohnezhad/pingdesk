@@ -53,9 +53,11 @@ pingdesk/
 │   └── fonts/                          # Drop licensed IRANSansX .woff2 files here
 ├── supabase/
 │   ├── migrations/
-│   │   ├── 0001_core_multitenancy.sql  # Workspaces, sites, RBAC, OTP, rate limits, audit logs
-│   │   ├── 0002_inbox_widget_sla_outbox.sql # Inbox, departments, studio, SLA, outbox
-│   │   └── 0003_atomic_rpcs_and_rls.sql     # Atomic PG RPCs + strict RLS policies
+│   │   ├── 0001_core_multitenancy.sql               # Workspaces, sites, RBAC, OTP, rate limits, audit logs
+│   │   ├── 0002_inbox_widget_sla_outbox.sql         # Inbox, departments, studio, SLA, outbox
+│   │   ├── 0003_atomic_rpcs_and_rls.sql             # Atomic PG RPCs + strict RLS policies
+│   │   ├── 0004_remediation_rpc_rls_outbox.sql      # Hardened SECURITY DEFINER RPCs, RLS, outbox lease fencing
+│   │   └── 0005_pre_staging_completion.sql          # Live widget bootstrap, dynamic CSP domains, atomic invitations
 │   └── seed/dev_seed.sql
 ├── src/
 │   ├── proxy.ts                        # Next.js 16 session refresh & route guard
@@ -104,15 +106,39 @@ Supports Next.js (`next/script`), React, Plain HTML, and WordPress (`wp_footer`)
 2. **Configure environment variables:**
    Copy `.env.example` to `.env.local` and supply your real credentials:
    - `NEXT_PUBLIC_APP_URL`
-   - `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY` (server-only)
-   - `OTP_HMAC_SECRET` (minimum 32 random chars)
+   - `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` (server-only; accepts Supabase `sb_secret_...` or legacy service_role JWT)
+   - `OTP_HMAC_SECRET` & `VISITOR_TOKEN_HMAC_SECRET` (minimum 32 random chars each)
    - `RESEND_API_KEY` & `EMAIL_FROM`
-   - `WORKER_CRON_SECRET`
+   - `WORKER_CRON_SECRET` (minimum 32 random chars)
+   - `ATTACHMENTS_ANTIVIRUS_ENABLED` (default `"false"` — keep disabled until a real antivirus engine is integrated)
    - Optional: `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` (falls back automatically to PostgreSQL atomic RPC rate limiting)
 
 3. **Apply SQL migrations to Supabase:**
-   Run the three SQL files in `supabase/migrations/` in order (`0001` -> `0002` -> `0003`) using Supabase CLI (`supabase db push`) or the Supabase SQL Editor, then create a private Storage bucket named `attachments`.
+   Run all five SQL files in `supabase/migrations/` in strict order (`0001` -> `0002` -> `0003` -> `0004` -> `0005`) using Supabase CLI (`supabase db push`) or the Supabase SQL Editor. Migration `0004` ensures the private `attachments` Storage bucket exists (`public = false`).
+
+---
+
+## Vercel Hobby Deployment, Cron Scheduling & Temporary Attachment Deferment
+
+### Outbox Worker Scheduling (Vercel Hobby Compatible)
+Vercel Hobby restricts built-in Vercel Cron Jobs to daily schedules only (per-minute schedules fail Hobby deployments). Therefore, `vercel.json` intentionally contains no `crons` entries, and periodic processing of `/api/v1/worker/outbox` is driven externally via GitHub Actions (`.github/workflows/outbox-worker-cron.yml`):
+
+- **Schedule**: Every 5 minutes (`*/5 * * * *`) plus manual `workflow_dispatch` trigger.
+- **Concurrency Lock**: `cancel-in-progress: false` prevents overlapping scheduled runs from piling up.
+- **Authentication**: Sends `Authorization: Bearer <WORKER_CRON_SECRET>` over HTTPS (`POST /api/v1/worker/outbox`). Query-parameter secrets are rejected with `401`.
+- **Required GitHub Actions Repository Secrets**:
+  - `PINGDESK_APP_URL`: Deployed HTTPS base URL (e.g., `https://your-app.vercel.app`)
+  - `WORKER_CRON_SECRET`: Identical value to Vercel's `WORKER_CRON_SECRET` environment variable
+- **Operational Note**: GitHub Actions `schedule` triggers are best-effort and may experience 3–15 minute delays under GitHub load; use manual `workflow_dispatch` for immediate runs, or migrate to Vercel Pro / QStash when sub-minute SLAs are required.
+
+### Temporary Attachment Upload Deferment
+Because a real antivirus/malware scanning engine (e.g., ClamAV or a managed cloud AV service) is not integrated yet, attachment uploads and downloads are temporarily disabled via the server-side feature gate `ATTACHMENTS_ANTIVIRUS_ENABLED` (default `"false"`):
+
+- `POST /api/v1/uploads` and `POST /api/v1/settings/profile/avatar` return `HTTP 503` with machine-readable code `ATTACHMENTS_DISABLED` (`Cache-Control: no-store`).
+- `GET /api/v1/uploads` blocks `PENDING_SCAN` (`409`), `INFECTED`/`FAILED` (`403`), and denies signed URLs (`503 ATTACHMENTS_DISABLED`) while real AV scanning is disabled.
+- MIME, Magic Bytes, extension, and EICAR checks remain active as structural validation layers only and are **not** treated as a replacement for antivirus scanning.
+- The private `attachments` bucket, database tables (`message_attachments`), and Outbox processor integration points are preserved intact for future antivirus hookup.
 
 4. **(Optional) Add licensed `IRANSansX` fonts:**
    Place `IRANSansX-Regular.woff2`, `IRANSansX-Medium.woff2`, and `IRANSansX-Bold.woff2` in `public/fonts/`.

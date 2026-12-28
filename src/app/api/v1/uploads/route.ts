@@ -4,8 +4,13 @@ import { hasSitePermission } from "@/config/permissions";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
 import { enforceRateLimit } from "@/lib/rate-limit/distributed-limiter";
 import { RATE_LIMIT_POLICIES } from "@/lib/rate-limit/rate-limiter";
+import { assertAttachmentsEnabled } from "@/lib/security/attachment-gate";
 import { buildTenantStoragePath, validateUploadedFile } from "@/lib/security/file-validation";
-import { assertMutationCsrf, requireTenantPermission } from "@/lib/security/server-auth";
+import {
+  assertMutationCsrf,
+  requireAuthenticatedUser,
+  requireTenantPermission,
+} from "@/lib/security/server-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -17,6 +22,9 @@ export async function POST(req: NextRequest) {
   const requestId = crypto.randomUUID();
   try {
     assertMutationCsrf(req);
+    await requireAuthenticatedUser();
+    assertAttachmentsEnabled();
+
     const formData = await req.formData();
     const workspaceId = String(formData.get("workspaceId") ?? "");
     const siteId = String(formData.get("siteId") ?? "");
@@ -223,11 +231,14 @@ export async function POST(req: NextRequest) {
         },
         requestId,
       ),
-      { status: 201 },
+      { status: 201, headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
-    return NextResponse.json(safe.body, { status: safe.statusCode });
+    return NextResponse.json(safe.body, {
+      status: safe.statusCode,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 }
 
@@ -304,6 +315,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // Do not allow downloading attachments while real antivirus scanning is disabled
+    assertAttachmentsEnabled();
+
     const admin = createSupabaseAdminClient();
     const { data: signed, error: signErr } = await admin.storage
       .from(ATTACHMENTS_BUCKET)
@@ -323,6 +337,9 @@ export async function GET(req: NextRequest) {
     );
   } catch (error) {
     const safe = toSafeApiError(error, requestId);
-    return NextResponse.json(safe.body, { status: safe.statusCode });
+    return NextResponse.json(safe.body, {
+      status: safe.statusCode,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 }
