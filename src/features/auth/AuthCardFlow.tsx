@@ -6,26 +6,27 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { useApp } from "@/components/providers/AppProviders";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 
 export type AuthMode = "login" | "register";
 
 export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }) {
   const router = useRouter();
-  const { locale, t, pushToast } = useApp();
+  const { locale, t, pushToast, authDraft, setAuthDraft } = useApp();
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [stageHeight, setStageHeight] = useState<number | undefined>(undefined);
 
-  // Login form state
-  const [loginEmail, setLoginEmail] = useState("");
+  // Login form state (restored from transient in-memory draft if returning via "Change email")
+  const [loginEmail, setLoginEmail] = useState(authDraft.loginEmail);
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
 
-  // Register form state
-  const [fullName, setFullName] = useState("");
-  const [regEmail, setRegEmail] = useState("");
-  const [regPassword, setRegPassword] = useState("");
+  // Register form state (restored from transient in-memory draft if returning via "Change email")
+  const [fullName, setFullName] = useState(authDraft.registerFullName);
+  const [regEmail, setRegEmail] = useState(authDraft.registerEmail);
+  const [regPassword, setRegPassword] = useState(authDraft.registerPassword);
   const [regError, setRegError] = useState<string | null>(null);
   const [regLoading, setRegLoading] = useState(false);
 
@@ -62,20 +63,24 @@ export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }
     e.preventDefault();
     setLoginError(null);
     setLoginLoading(true);
+    setAuthDraft({ loginEmail: loginEmail.trim() });
     try {
       const res = await fetch("/api/v1/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword, locale }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: { maskedEmail?: string; nextStep?: string };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !data.success) {
         setLoginError(
-          data.error?.message ?? t("ایمیل یا رمز عبور نادرست است.", "Invalid email or password."),
+          localizeApiError(data.error, locale, {
+            fa: "ایمیل یا رمز عبور نادرست است.",
+            en: "Invalid email or password.",
+          }),
         );
         return;
       }
@@ -116,6 +121,11 @@ export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }
     }
 
     setRegLoading(true);
+    setAuthDraft({
+      registerFullName: fullName.trim(),
+      registerEmail: regEmail.trim(),
+      registerPassword: regPassword,
+    });
     try {
       const res = await fetch("/api/v1/auth/register", {
         method: "POST",
@@ -127,15 +137,17 @@ export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }
           locale,
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: { maskedEmail?: string; nextStep?: string };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !data.success) {
         setRegError(
-          data.error?.message ??
-            t("امکان ثبت‌نام با این اطلاعات وجود ندارد.", "Unable to register with these details."),
+          localizeApiError(data.error, locale, {
+            fa: "امکان ثبت‌نام با این اطلاعات وجود ندارد.",
+            en: "Unable to register with these details.",
+          }),
         );
         return;
       }
@@ -243,21 +255,12 @@ export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }
           </div>
 
           <div className="pd-auth-stagger space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="pd-login-password"
-                className="text-xs font-semibold text-[var(--text-secondary)]"
-              >
-                {t("رمز عبور", "Password")}
-              </label>
-              <Link
-                href="/forgot-password"
-                tabIndex={mode === "login" ? 0 : -1}
-                className="text-xs font-medium text-[#818CF8] transition-opacity hover:opacity-80"
-              >
-                {t("فراموشی رمز عبور؟", "Forgot password?")}
-              </Link>
-            </div>
+            <label
+              htmlFor="pd-login-password"
+              className="block text-xs font-semibold text-[var(--text-secondary)]"
+            >
+              {t("رمز عبور", "Password")}
+            </label>
             <input
               id="pd-login-password"
               type="password"
@@ -291,6 +294,19 @@ export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }
               {loginLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               <span>{t("ادامه و ارسال کد به ایمیل", "Continue & Send Email Code")}</span>
             </button>
+          </div>
+
+          <div className="pd-auth-stagger border-t border-[var(--border-default)] pt-3 text-center">
+            <Link
+              href="/forgot-password"
+              tabIndex={mode === "login" ? 0 : -1}
+              className="inline-flex items-center justify-center rounded-xl px-3 py-1.5 text-xs font-semibold text-[#818CF8] transition-colors hover:bg-[#6366F1]/12"
+            >
+              {t(
+                "رمز عبور خود را فراموش کرده‌اید؟ بازیابی رمز",
+                "Forgot your password? Reset password",
+              )}
+            </Link>
           </div>
         </form>
 

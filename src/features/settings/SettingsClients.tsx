@@ -27,16 +27,19 @@ import { Button } from "@/components/ui/Button";
 import { Avatar, Badge, Breadcrumb, Card } from "@/components/ui/DataDisplay";
 import { Input, SegmentedControl, Switch } from "@/components/ui/FormControls";
 import type { ServerUserProfile } from "@/lib/data/server-loaders";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
+import { getAttachmentsTemporarilyUnavailableMessage } from "@/lib/security/attachment-messages";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 interface ApiEnvelope<T> {
   readonly success?: boolean;
   readonly data?: T;
-  readonly error?: { readonly message?: string };
+  readonly error?: { readonly code?: string; readonly message?: string };
 }
 
 export function ProfileSettingsClient({ user }: { readonly user: ServerUserProfile }) {
   const { theme, setTheme, locale, setLocale, t, pushToast } = useApp();
+  const attachmentDisabledNotice = getAttachmentsTemporarilyUnavailableMessage(locale);
   const [fullName, setFullName] = useState(user.fullName);
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -60,9 +63,10 @@ export function ProfileSettingsClient({ user }: { readonly user: ServerUserProfi
       });
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<{ updated?: boolean }>;
       if (!res.ok || !json.success) {
-        const msg =
-          json.error?.message ??
-          t("ذخیره تنظیمات پروفایل ناموفق بود.", "Failed to save profile settings.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "ذخیره تنظیمات پروفایل ناموفق بود.",
+          en: "Failed to save profile settings.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -98,8 +102,10 @@ export function ProfileSettingsClient({ user }: { readonly user: ServerUserProfi
         previewUrl?: string | null;
       }>;
       if (!res.ok || !json.success) {
-        const msg =
-          json.error?.message ?? t("آپلود تصویر پروفایل ناموفق بود.", "Avatar upload failed.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "آپلود تصویر پروفایل ناموفق بود.",
+          en: "Avatar upload failed.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -156,17 +162,20 @@ export function ProfileSettingsClient({ user }: { readonly user: ServerUserProfi
               <div>
                 <h2 className="text-sm font-bold">{fullName || t("بدون نام", "Unnamed User")}</h2>
                 <p className="font-mono text-xs text-[var(--text-muted)]">{user.email}</p>
-                <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium hover:border-[var(--primary-border)]">
+                <label
+                  title={attachmentDisabledNotice}
+                  className="mt-2 inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium opacity-60"
+                >
                   {uploadingAvatar ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <Upload className="h-3.5 w-3.5" />
                   )}
-                  {t("تغییر عکس پروفایل (حداکثر ۲MB)", "Change Avatar (max 2MB)")}
+                  {t("تغییر عکس پروفایل (موقتاً غیرفعال)", "Change Avatar (Temporarily Disabled)")}
                   <input
                     type="file"
                     accept=".png,.jpg,.jpeg,.webp"
-                    disabled={uploadingAvatar || !user.authenticated}
+                    disabled
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0] ?? null;
@@ -175,6 +184,9 @@ export function ProfileSettingsClient({ user }: { readonly user: ServerUserProfi
                     }}
                   />
                 </label>
+                <p className="mt-1.5 max-w-md text-[11px] text-[var(--warning-fg)]">
+                  {attachmentDisabledNotice}
+                </p>
               </div>
             </div>
 
@@ -292,7 +304,7 @@ interface NotificationPrefsPayload {
 }
 
 export function NotificationPreferencesClient() {
-  const { t, pushToast } = useApp();
+  const { locale, t, pushToast } = useApp();
   const [inApp, setInApp] = useState(true);
   const [emailAlert, setEmailAlert] = useState(true);
   const [slaWarning, setSlaWarning] = useState(true);
@@ -309,8 +321,10 @@ export function NotificationPreferencesClient() {
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<NotificationPrefsPayload>;
       if (!res.ok || !json.success || !json.data) {
         setErrorMsg(
-          json.error?.message ??
-            t("بارگذاری ترجیحات اعلان‌ها ناموفق بود.", "Failed to load notification preferences."),
+          localizeApiError(json.error, locale, {
+            fa: "بارگذاری ترجیحات اعلان‌ها ناموفق بود.",
+            en: "Failed to load notification preferences.",
+          }),
         );
         return;
       }
@@ -324,7 +338,7 @@ export function NotificationPreferencesClient() {
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [locale, t]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -352,9 +366,10 @@ export function NotificationPreferencesClient() {
       });
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<NotificationPrefsPayload>;
       if (!res.ok || !json.success) {
-        const msg =
-          json.error?.message ??
-          t("ذخیره ترجیحات اعلان‌ها ناموفق بود.", "Failed to save notification preferences.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "ذخیره ترجیحات اعلان‌ها ناموفق بود.",
+          en: "Failed to save notification preferences.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -484,7 +499,7 @@ interface PendingEnrollment {
  * NEVER marks MFA enabled without a real verified Supabase Auth factor & challengeAndVerify().
  */
 export function MfaSetupClient() {
-  const { t, pushToast } = useApp();
+  const { locale, t, pushToast } = useApp();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -507,7 +522,12 @@ export function MfaSetupClient() {
       ]);
 
       if (factorsRes.error) {
-        setErrorMsg(factorsRes.error.message);
+        setErrorMsg(
+          localizeApiError({ message: factorsRes.error.message }, locale, {
+            fa: "استعلام وضعیت MFA ناموفق بود.",
+            en: "Failed to load MFA status.",
+          }),
+        );
         setVerifiedFactors([]);
         return;
       }
@@ -540,7 +560,7 @@ export function MfaSetupClient() {
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [locale, t]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -560,8 +580,10 @@ export function MfaSetupClient() {
       });
       if (error || !data?.id || !data.totp?.qr_code || !data.totp?.secret) {
         setErrorMsg(
-          error?.message ??
-            t("شروع ثبت TOTP در سرور ناموفق بود.", "Failed to start TOTP enrollment."),
+          localizeApiError({ message: error?.message }, locale, {
+            fa: "شروع ثبت TOTP در سرور ناموفق بود.",
+            en: "Failed to start TOTP enrollment.",
+          }),
         );
         return;
       }
@@ -594,10 +616,14 @@ export function MfaSetupClient() {
         code,
       });
       if (error) {
-        setErrorMsg(error.message);
+        const msg = localizeApiError({ message: error.message }, locale, {
+          fa: "کد ۶ رقمی نامعتبر است.",
+          en: "Invalid 6-digit TOTP code.",
+        });
+        setErrorMsg(msg);
         pushToast({
           title: t("کد ۶ رقمی توسط Supabase Auth رد شد", "6-digit TOTP code rejected"),
-          description: error.message,
+          description: msg,
           variant: "danger",
         });
         return;
@@ -627,8 +653,12 @@ export function MfaSetupClient() {
       const supabase = getSupabaseBrowserClient();
       const { error } = await supabase.auth.mfa.unenroll({ factorId });
       if (error) {
-        setErrorMsg(error.message);
-        pushToast({ title: error.message, variant: "danger" });
+        const msg = localizeApiError({ message: error.message }, locale, {
+          fa: "حذف عامل TOTP ناموفق بود.",
+          en: "Failed to remove TOTP factor.",
+        });
+        setErrorMsg(msg);
+        pushToast({ title: msg, variant: "danger" });
         return;
       }
       await refreshMfaState();
@@ -807,7 +837,7 @@ export function MfaSetupClient() {
 
 export function SessionManagementClient() {
   const router = useRouter();
-  const { t, pushToast } = useApp();
+  const { locale, t, pushToast } = useApp();
   const [busyScope, setBusyScope] = useState<"local" | "global" | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -821,9 +851,10 @@ export function SessionManagementClient() {
         scope?: string;
       }>;
       if (!res.ok || !json.success) {
-        const msg =
-          json.error?.message ??
-          t("لغو نشست ناموفق بود. لطفاً دوباره تلاش کنید.", "Failed to revoke session.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "لغو نشست ناموفق بود. لطفاً دوباره تلاش کنید.",
+          en: "Failed to revoke session.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;

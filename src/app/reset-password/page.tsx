@@ -8,10 +8,11 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/FormControls";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
-  const { dict, t, pushToast } = useApp();
+  const { dict, locale, t, pushToast } = useApp();
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -27,11 +28,16 @@ export default function ResetPasswordPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: code.trim(), newPassword }),
       });
-      const data = (await res.json()) as { success?: boolean; error?: { message?: string } };
+      const data = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        error?: { code?: string; message?: string };
+      };
       if (!res.ok || !data.success) {
         setError(
-          data.error?.message ??
-            t("کد بازیابی نامعتبر یا منقضی شده است.", "Invalid or expired recovery code."),
+          localizeApiError(data.error, locale, {
+            fa: "کد بازیابی نامعتبر یا منقضی شده است.",
+            en: "Invalid or expired recovery code.",
+          }),
         );
         return;
       }

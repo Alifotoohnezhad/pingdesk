@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
+import { logEvent } from "@/lib/logging/logger";
 import { enforceRateLimit } from "@/lib/rate-limit/distributed-limiter";
 import { RATE_LIMIT_POLICIES } from "@/lib/rate-limit/rate-limiter";
 import { assertMutationCsrf, extractClientIp } from "@/lib/security/server-auth";
@@ -83,6 +84,9 @@ export async function POST(req: NextRequest) {
     return res;
   } catch (err) {
     const safe = toSafeApiError(err, requestId);
+    if (safe.statusCode >= 500) {
+      logEvent("error", "auth.login_internal_error", { requestId, err });
+    }
     return NextResponse.json(safe.body, { status: safe.statusCode });
   }
 }

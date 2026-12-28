@@ -26,6 +26,7 @@ import { useApp } from "@/components/providers/AppProviders";
 import { Avatar, Badge } from "@/components/ui/DataDisplay";
 import { Button } from "@/components/ui/Button";
 import { CustomSelect } from "@/components/ui/CustomSelect";
+import { getAttachmentsTemporarilyUnavailableMessage } from "@/lib/security/attachment-messages";
 import {
   clearDraftFromStorage,
   loadDraftFromStorage,
@@ -520,7 +521,8 @@ export function MessageComposer({
     readonly files: readonly File[];
   }) => void;
 }) {
-  const { t } = useApp();
+  const { locale, t } = useApp();
+  const attachmentDisabledNotice = getAttachmentsTemporarilyUnavailableMessage(locale);
   const tabId = useId();
   const [content, setContent] = useState(() => loadDraftFromStorage(conversationId)?.content ?? "");
   const [isInternalNote, setIsInternalNote] = useState(
@@ -583,8 +585,6 @@ export function MessageComposer({
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        const dropped = Array.from(e.dataTransfer.files);
-        if (dropped.length > 0) setQueuedFiles((prev) => [...prev, ...dropped].slice(0, 5));
       }}
       className={[
         "relative border-t p-3 transition-colors",
@@ -691,19 +691,20 @@ export function MessageComposer({
           ref={fileInputRef}
           type="file"
           multiple
+          disabled
           accept=".png,.jpg,.jpeg,.webp,.pdf,.txt"
           className="hidden"
           onChange={(e) => {
-            const list = e.target.files ? Array.from(e.target.files) : [];
-            if (list.length > 0) setQueuedFiles((prev) => [...prev, ...list].slice(0, 5));
             e.target.value = "";
           }}
         />
         <Button
           variant="secondary"
           size="icon"
-          aria-label={t("پیوست فایل", "Attach file")}
-          onClick={() => fileInputRef.current?.click()}
+          disabled
+          title={attachmentDisabledNotice}
+          aria-label={attachmentDisabledNotice}
+          onClick={() => undefined}
         >
           <Paperclip className="h-4 w-4" />
         </Button>
@@ -736,6 +737,10 @@ export function MessageComposer({
           {isInternalNote ? t("ثبت یادداشت", "Add Note") : t("ارسال", "Send")}
         </Button>
       </div>
+      <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+        <ShieldAlert className="h-3 w-3 shrink-0 text-[var(--warning-fg)]" />
+        <span>{attachmentDisabledNotice}</span>
+      </p>
     </div>
   );
 }

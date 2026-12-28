@@ -24,7 +24,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="fa" dir="rtl" data-theme="dark" suppressHydrationWarning>
+    <html
+      lang="fa"
+      dir="rtl"
+      data-theme="dark"
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
       <body className="antialiased">
         <AppProviders>{children}</AppProviders>
       </body>

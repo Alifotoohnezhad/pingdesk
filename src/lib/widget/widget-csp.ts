@@ -110,6 +110,7 @@ function createSupabaseWidgetDomainFetcher(): WidgetCspDomainFetcher | null {
         },
         body: JSON.stringify({ p_site_key: siteKey }),
         cache: "no-store",
+        signal: AbortSignal.timeout(3500),
       });
 
       if (!res.ok) {

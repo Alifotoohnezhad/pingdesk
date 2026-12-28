@@ -40,6 +40,16 @@ export async function POST(req: NextRequest) {
     });
     res.cookies.delete(OTP_CHALLENGE_COOKIE);
     res.cookies.delete(RECOVERY_CHALLENGE_COOKIE);
+    for (const cookie of req.cookies.getAll()) {
+      if (cookie.name.startsWith("sb-")) {
+        res.cookies.set(cookie.name, "", {
+          path: "/",
+          maxAge: 0,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+        });
+      }
+    }
     return res;
   } catch (err) {
     const safe = toSafeApiError(err, requestId);

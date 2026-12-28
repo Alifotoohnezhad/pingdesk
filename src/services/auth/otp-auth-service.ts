@@ -165,12 +165,29 @@ export async function registerUser(params: {
     });
   }
 
-  await sendOtpEmail({
+  const emailRes = await sendOtpEmail({
     to: normalizedEmail,
     otpCode,
     purpose: "SIGNUP_VERIFY",
     locale: params.locale,
   });
+
+  if (!emailRes.sent) {
+    // Roll back unconfirmed user & challenge so the user is never stranded after a failed email delivery
+    await admin.from("auth_otp_challenges").delete().eq("id", challengeId);
+    await admin.from("profiles").delete().eq("id", userId);
+    await admin.auth.admin.deleteUser(userId);
+    throw new AppError({
+      code: "EMAIL_DELIVERY_FAILED",
+      message:
+        emailRes.reason === "SANDBOX_RECIPIENT_RESTRICTED"
+          ? "Resend sandbox (onboarding@resend.dev) can only send to your own email address. Verify a domain in Resend or use your Resend account email."
+          : emailRes.reason === "NOT_CONFIGURED"
+            ? "Email service (RESEND_API_KEY) is not configured on the server."
+            : "Failed to send verification email. Please check your email address and Resend settings.",
+      statusCode: 503,
+    });
+  }
 
   await writeAuditLog({
     actorUserId: userId,
@@ -265,12 +282,29 @@ export async function startLoginWithOtp(params: {
     });
   }
 
-  await sendOtpEmail({
+  const emailRes = await sendOtpEmail({
     to: normalizedEmail,
     otpCode,
     purpose: "LOGIN_OTP",
     locale: params.locale,
   });
+
+  if (!emailRes.sent) {
+    await admin
+      .from("auth_otp_challenges")
+      .update({ invalidated_at: new Date().toISOString() })
+      .eq("id", challengeId);
+    throw new AppError({
+      code: "EMAIL_DELIVERY_FAILED",
+      message:
+        emailRes.reason === "SANDBOX_RECIPIENT_RESTRICTED"
+          ? "Resend sandbox (onboarding@resend.dev) can only send to your own email address. Verify a domain in Resend or use your Resend account email."
+          : emailRes.reason === "NOT_CONFIGURED"
+            ? "Email service (RESEND_API_KEY) is not configured on the server."
+            : "Failed to send verification email. Please check your email address and Resend settings.",
+      statusCode: 503,
+    });
+  }
 
   return { challengeId, maskedEmail: maskEmail(normalizedEmail) };
 }
@@ -662,12 +696,29 @@ export async function resendLoginOtp(params: {
     });
   }
 
-  await sendOtpEmail({
+  const emailRes = await sendOtpEmail({
     to: normalizedEmail,
     otpCode,
     purpose,
     locale: params.locale,
   });
+
+  if (!emailRes.sent) {
+    await admin
+      .from("auth_otp_challenges")
+      .update({ invalidated_at: new Date().toISOString() })
+      .eq("id", challengeId);
+    throw new AppError({
+      code: "EMAIL_DELIVERY_FAILED",
+      message:
+        emailRes.reason === "SANDBOX_RECIPIENT_RESTRICTED"
+          ? "Resend sandbox (onboarding@resend.dev) can only send to your own email address. Verify a domain in Resend or use your Resend account email."
+          : emailRes.reason === "NOT_CONFIGURED"
+            ? "Email service (RESEND_API_KEY) is not configured on the server."
+            : "Failed to send verification email. Please check your email address and Resend settings.",
+      statusCode: 503,
+    });
+  }
 
   return { challengeId, maskedEmail: maskEmail(normalizedEmail) };
 }

@@ -20,6 +20,7 @@ import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Avatar, Badge, Breadcrumb, Card } from "@/components/ui/DataDisplay";
 import { Input, SegmentedControl, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Overlays";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 import {
   canManageTargetRole,
   hasSitePermission,
@@ -30,7 +31,7 @@ import {
 interface ApiEnvelope<T> {
   readonly success?: boolean;
   readonly data?: T;
-  readonly error?: { readonly message?: string };
+  readonly error?: { readonly code?: string; readonly message?: string };
 }
 
 interface DepartmentItem {
@@ -62,6 +63,19 @@ interface PendingInvitationItem {
 
 const EMOJI_CHOICES = ["💼", "🛠️", "💳", "🎓", "💬", "🚀", "📦", "🔒", "📱", "🎨"] as const;
 
+function formatTenantRole(role: string, isFa: boolean): string {
+  const map: Record<string, [string, string]> = {
+    OWNER: ["مالک (OWNER)", "OWNER"],
+    ADMIN: ["مدیر (ADMIN)", "ADMIN"],
+    SUPERVISOR: ["سرپرست (SUPERVISOR)", "SUPERVISOR"],
+    AGENT: ["پشتیبان (AGENT)", "AGENT"],
+    VIEWER: ["مشاهده‌گر (VIEWER)", "VIEWER"],
+  };
+  const entry = map[role];
+  if (!entry) return role;
+  return isFa ? entry[0] : entry[1];
+}
+
 export function TeamDepartmentsClient({
   workspaceId,
   workspaceSlug,
@@ -91,11 +105,15 @@ export function TeamDepartmentsClient({
   const [newEmoji, setNewEmoji] = useState("🚀");
   const [newSpecialist, setNewSpecialist] = useState("");
   const [submittingDept, setSubmittingDept] = useState(false);
+  const [deptFormError, setDeptFormError] = useState<string | null>(null);
+  const [deptShakeKey, setDeptShakeKey] = useState(0);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Exclude<TenantRole, "OWNER">>("AGENT");
   const [submittingInvite, setSubmittingInvite] = useState(false);
+  const [inviteFormError, setInviteFormError] = useState<string | null>(null);
+  const [inviteShakeKey, setInviteShakeKey] = useState(0);
   const [lastInviteLink, setLastInviteLink] = useState<string | null>(null);
 
   const canManageDepts = currentRole ? hasSitePermission(currentRole, "department:manage") : false;
@@ -128,8 +146,10 @@ export function TeamDepartmentsClient({
 
       if (!deptRes.ok || !deptJson.success || !Array.isArray(deptJson.data)) {
         setErrorMsg(
-          deptJson.error?.message ??
-            t("بارگذاری دپارتمان‌ها ناموفق بود.", "Failed to load departments."),
+          localizeApiError(deptJson.error, locale, {
+            fa: "بارگذاری دپارتمان‌ها ناموفق بود.",
+            en: "Failed to load departments.",
+          }),
         );
       } else {
         setDepartments(deptJson.data);
@@ -148,7 +168,7 @@ export function TeamDepartmentsClient({
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, siteId, t, newSpecialist]);
+  }, [workspaceId, siteId, locale, t, newSpecialist]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -176,9 +196,10 @@ export function TeamDepartmentsClient({
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) {
         pushToast({
-          title:
-            json.error?.message ??
-            t("تغییر وضعیت دپارتمان ناموفق بود.", "Failed to update department."),
+          title: localizeApiError(json.error, locale, {
+            fa: "تغییر وضعیت دپارتمان ناموفق بود.",
+            en: "Failed to update department.",
+          }),
           variant: "danger",
         });
         return;
@@ -208,9 +229,10 @@ export function TeamDepartmentsClient({
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) {
         pushToast({
-          title:
-            json.error?.message ??
-            t("تغییر کارشناس دپارتمان ناموفق بود.", "Failed to assign specialist."),
+          title: localizeApiError(json.error, locale, {
+            fa: "تغییر کارشناس دپارتمان ناموفق بود.",
+            en: "Failed to assign specialist.",
+          }),
           variant: "danger",
         });
         return;
@@ -236,8 +258,10 @@ export function TeamDepartmentsClient({
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) {
         pushToast({
-          title:
-            json.error?.message ?? t("حذف دپارتمان ناموفق بود.", "Failed to delete department."),
+          title: localizeApiError(json.error, locale, {
+            fa: "حذف دپارتمان ناموفق بود.",
+            en: "Failed to delete department.",
+          }),
           variant: "danger",
         });
         return;
@@ -255,7 +279,18 @@ export function TeamDepartmentsClient({
   };
 
   const handleCreateDept = async () => {
-    if (!workspaceId || !newName.trim() || !canManageDepts) return;
+    if (!workspaceId || !canManageDepts) return;
+    if (newName.trim().length < 2) {
+      const msg = t(
+        "لطفاً نام دپارتمان را وارد کنید (حداقل ۲ کاراکتر).",
+        "Please enter a department name (at least 2 characters).",
+      );
+      setDeptFormError(msg);
+      setDeptShakeKey((k) => k + 1);
+      pushToast({ title: msg, variant: "danger" });
+      return;
+    }
+    setDeptFormError(null);
     setSubmittingDept(true);
     try {
       const res = await fetch("/api/v1/departments", {
@@ -276,9 +311,10 @@ export function TeamDepartmentsClient({
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) {
         pushToast({
-          title:
-            json.error?.message ??
-            t("ساخت دپارتمان جدید ناموفق بود.", "Failed to create department."),
+          title: localizeApiError(json.error, locale, {
+            fa: "ساخت دپارتمان جدید ناموفق بود.",
+            en: "Failed to create department.",
+          }),
           variant: "danger",
         });
         return;
@@ -299,7 +335,30 @@ export function TeamDepartmentsClient({
   };
 
   const handleInvite = async () => {
-    if (!workspaceId || !inviteEmail.trim() || !canManageTeam) return;
+    if (!workspaceId || !canManageTeam) return;
+    const cleaned = inviteEmail.trim().toLowerCase();
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!cleaned) {
+      const msg = t(
+        "لطفاً آدرس ایمیل همکار را پیش از ایجاد دعوت‌نامه وارد کنید.",
+        "Please enter a teammate email address before creating an invitation.",
+      );
+      setInviteFormError(msg);
+      setInviteShakeKey((k) => k + 1);
+      pushToast({ title: msg, variant: "danger" });
+      return;
+    }
+    if (!emailPattern.test(cleaned)) {
+      const msg = t(
+        "فرمت آدرس ایمیل معتبر نیست (مثال: teammate@company.com).",
+        "Invalid email format (e.g. teammate@company.com).",
+      );
+      setInviteFormError(msg);
+      setInviteShakeKey((k) => k + 1);
+      pushToast({ title: msg, variant: "danger" });
+      return;
+    }
+    setInviteFormError(null);
     setSubmittingInvite(true);
     try {
       const res = await fetch("/api/v1/team/invitations", {
@@ -317,9 +376,10 @@ export function TeamDepartmentsClient({
       }>;
       if (!res.ok || !json.success || !json.data?.invitePath) {
         pushToast({
-          title:
-            json.error?.message ??
-            t("ارسال دعوت‌نامه ناموفق بود.", "Failed to create team invitation."),
+          title: localizeApiError(json.error, locale, {
+            fa: "ارسال دعوت‌نامه ناموفق بود.",
+            en: "Failed to create team invitation.",
+          }),
           variant: "danger",
         });
         return;
@@ -348,7 +408,7 @@ export function TeamDepartmentsClient({
     ["ADMIN", "SUPERVISOR", "AGENT", "VIEWER"] as const
   )
     .filter((r) => (currentRole ? canManageTargetRole(currentRole, r) : false))
-    .map((r) => ({ value: r, label: r }));
+    .map((r) => ({ value: r, label: formatTenantRole(r, isFa) }));
 
   return (
     <div className="space-y-6" data-site={siteId}>
@@ -534,7 +594,7 @@ export function TeamDepartmentsClient({
                             { value: "", label: t("تخصیص‌نیافته", "Unassigned") },
                             ...members.map((m) => ({
                               value: m.id,
-                              label: `${m.name} (${m.role})`,
+                              label: `${m.name} (${formatTenantRole(m.role, isFa)})`,
                             })),
                           ]}
                         />
@@ -579,7 +639,7 @@ export function TeamDepartmentsClient({
                     </div>
                   </div>
                   <Badge tone={m.role === "OWNER" || m.role === "ADMIN" ? "primary" : "neutral"}>
-                    {m.role}
+                    {formatTenantRole(m.role, isFa)}
                   </Badge>
                 </div>
               ))
@@ -599,7 +659,7 @@ export function TeamDepartmentsClient({
                   >
                     <span className="font-mono">{inv.email}</span>
                     <div className="flex items-center gap-2">
-                      <Badge tone="warning">{inv.role}</Badge>
+                      <Badge tone="warning">{formatTenantRole(inv.role, isFa)}</Badge>
                       <span className="text-[var(--text-muted)]">
                         {new Date(inv.expires_at).toLocaleDateString(isFa ? "fa-IR" : "en-US")}
                       </span>
@@ -615,16 +675,27 @@ export function TeamDepartmentsClient({
       {/* Create Custom Department Modal */}
       <Modal
         open={deptModalOpen}
-        onClose={() => setDeptModalOpen(false)}
+        onClose={() => {
+          setDeptModalOpen(false);
+          setDeptFormError(null);
+        }}
         title={t("ایجاد دپارتمان سفارشی جدید", "Create Custom Department")}
       >
         <div className="space-y-4">
-          <Input
-            label={t("نام دپارتمان", "Department Name")}
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder={t("مثلاً: پشتیبانی سازمانی VIP", "e.g. Enterprise VIP Support")}
-          />
+          <div
+            key={`dept-modal-shake-${deptShakeKey}`}
+            className={deptFormError ? "pd-input-shake" : ""}
+          >
+            <Input
+              label={t("نام دپارتمان", "Department Name")}
+              value={newName}
+              onChange={(e) => {
+                setNewName(e.target.value);
+                if (deptFormError) setDeptFormError(null);
+              }}
+              placeholder={t("مثلاً: پشتیبانی سازمانی VIP", "e.g. Enterprise VIP Support")}
+            />
+          </div>
           <Textarea
             label={t("توضیح کوتاه", "Description")}
             rows={2}
@@ -653,14 +724,28 @@ export function TeamDepartmentsClient({
               ))}
             </div>
           </div>
+          {deptFormError ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-fg)]"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{deptFormError}</span>
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setDeptModalOpen(false)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDeptModalOpen(false);
+                setDeptFormError(null);
+              }}
+            >
               {t("انصراف", "Cancel")}
             </Button>
             <Button
               variant="primary"
               loading={submittingDept}
-              disabled={!newName.trim()}
               onClick={() => void handleCreateDept()}
             >
               {t("ایجاد دپارتمان", "Create Department")}
@@ -672,32 +757,63 @@ export function TeamDepartmentsClient({
       {/* Invite Member Modal */}
       <Modal
         open={inviteOpen}
-        onClose={() => setInviteOpen(false)}
+        onClose={() => {
+          setInviteOpen(false);
+          setInviteFormError(null);
+        }}
         title={t("دعوت عضو جدید به سایت", "Invite Member to Site")}
       >
         <div className="space-y-4">
-          <Input
-            label={t("ایمیل همکار", "Teammate Email")}
-            type="email"
-            dir="ltr"
-            value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
-            placeholder="teammate@company.com"
-          />
+          <div
+            key={`invite-modal-shake-${inviteShakeKey}`}
+            className={inviteFormError ? "pd-input-shake" : ""}
+          >
+            <Input
+              label={t("ایمیل همکار", "Teammate Email")}
+              type="email"
+              dir="ltr"
+              value={inviteEmail}
+              onChange={(e) => {
+                setInviteEmail(e.target.value);
+                if (inviteFormError) setInviteFormError(null);
+              }}
+              placeholder="teammate@company.com"
+            />
+          </div>
           <CustomSelect
             label={t("نقش RBAC", "RBAC Role")}
             value={inviteRole}
             onChange={(v) => setInviteRole(v as Exclude<TenantRole, "OWNER">)}
             options={invitableRoles}
           />
+          {inviteFormError ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-fg)]"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{inviteFormError}</span>
+            </div>
+          ) : null}
+          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+            {t(
+              "پس از ثبت، یک لینک امن یک‌بارمصرف با انقضای ۷۲ ساعته تولید می‌شود تا مستقیماً برای همکار خود ارسال کنید.",
+              "Creates a secure 72-hour single-use invite link that you can copy and share directly with your teammate.",
+            )}
+          </p>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setInviteOpen(false)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setInviteOpen(false);
+                setInviteFormError(null);
+              }}
+            >
               {t("انصراف", "Cancel")}
             </Button>
             <Button
               variant="primary"
               loading={submittingInvite}
-              disabled={!inviteEmail.trim()}
               onClick={() => void handleInvite()}
             >
               {t("ساخت لینک دعوت امن", "Create Invitation")}

@@ -22,6 +22,20 @@ export interface ToastItem {
   readonly variant: ToastVariant;
 }
 
+export interface AuthFormDraft {
+  readonly registerFullName: string;
+  readonly registerEmail: string;
+  readonly registerPassword: string;
+  readonly loginEmail: string;
+}
+
+const EMPTY_AUTH_DRAFT: AuthFormDraft = {
+  registerFullName: "",
+  registerEmail: "",
+  registerPassword: "",
+  loginEmail: "",
+};
+
 interface AppContextValue {
   readonly theme: ThemeMode;
   readonly locale: Locale;
@@ -35,6 +49,9 @@ interface AppContextValue {
   readonly pushToast: (toast: Omit<ToastItem, "id">) => void;
   readonly commandOpen: boolean;
   readonly setCommandOpen: (open: boolean) => void;
+  readonly authDraft: AuthFormDraft;
+  readonly setAuthDraft: (patch: Partial<AuthFormDraft>) => void;
+  readonly clearAuthDraft: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -91,6 +108,16 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
   const locale = useSyncExternalStore<Locale>(subscribePreferences, getLocaleSnapshot, () => "fa");
   const [toasts, setToasts] = useState<readonly ToastItem[]>([]);
   const [commandOpen, setCommandOpen] = useState(false);
+  // Strictly in-memory transient draft (never persisted to localStorage/sessionStorage/cookies)
+  const [authDraft, setAuthDraftState] = useState<AuthFormDraft>(EMPTY_AUTH_DRAFT);
+
+  const setAuthDraft = useCallback((patch: Partial<AuthFormDraft>) => {
+    setAuthDraftState((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const clearAuthDraft = useCallback(() => {
+    setAuthDraftState(EMPTY_AUTH_DRAFT);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -170,8 +197,24 @@ export function AppProviders({ children }: { readonly children: React.ReactNode 
       pushToast,
       commandOpen,
       setCommandOpen,
+      authDraft,
+      setAuthDraft,
+      clearAuthDraft,
     }),
-    [theme, locale, t, setTheme, toggleTheme, setLocale, toggleLocale, pushToast, commandOpen],
+    [
+      theme,
+      locale,
+      t,
+      setTheme,
+      toggleTheme,
+      setLocale,
+      toggleLocale,
+      pushToast,
+      commandOpen,
+      authDraft,
+      setAuthDraft,
+      clearAuthDraft,
+    ],
   );
 
   return (

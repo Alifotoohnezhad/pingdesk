@@ -8,6 +8,7 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/DataDisplay";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 
 interface InvitationPreview {
   readonly status:
@@ -27,7 +28,7 @@ export default function InvitationAcceptancePage({
 }) {
   const { token } = use(params);
   const router = useRouter();
-  const { t, pushToast } = useApp();
+  const { locale, t, pushToast } = useApp();
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -46,13 +47,20 @@ export default function InvitationAcceptancePage({
       const json = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: InvitationPreview;
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (json.data?.status) {
         setPreview(json.data);
       } else {
         setPreview({ status: "NOT_FOUND" });
-        if (json.error?.message) setErrorMsg(json.error.message);
+        if (json.error) {
+          setErrorMsg(
+            localizeApiError(json.error, locale, {
+              fa: "دعوت‌نامه نامعتبر یا یافت نشد.",
+              en: "Invitation is invalid or not found.",
+            }),
+          );
+        }
       }
     } catch {
       setErrorMsg(t("خطا در بررسی اعتبار دعوت‌نامه.", "Failed to verify invitation token."));
@@ -60,7 +68,7 @@ export default function InvitationAcceptancePage({
     } finally {
       setLoading(false);
     }
-  }, [token, t]);
+  }, [token, locale, t]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -81,7 +89,7 @@ export default function InvitationAcceptancePage({
       const json = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: { accepted?: boolean; workspaceSlug?: string };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
 
       if (res.status === 401) {
@@ -97,8 +105,10 @@ export default function InvitationAcceptancePage({
       }
 
       if (!res.ok || !json.success || !json.data?.accepted) {
-        const msg =
-          json.error?.message ?? t("پذیرش دعوت‌نامه ناموفق بود.", "Unable to accept invitation.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "پذیرش دعوت‌نامه ناموفق بود.",
+          en: "Unable to accept invitation.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;

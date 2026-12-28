@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   Code2,
   Layers,
   Lock,
   MessageSquare,
+  Minimize2,
   Palette,
   Rocket,
   Send,
@@ -28,158 +30,364 @@ import type { LandingIsrData } from "@/lib/data/server-loaders";
 /**
  * Static, Self-Contained Landing Hero Showcase Widget.
  * Guaranteed independent from any user's Studio customization.
+ * Features isolated per-department conversations, instant preview replies,
+ * crisp RTL/LTR typography, and working minimize/reopen launcher toggle.
  */
+interface DemoChatItem {
+  readonly id: string;
+  readonly from: "agent" | "visitor";
+  readonly text: string;
+  readonly time: string;
+}
+
+type LandingDeptKey = "sales" | "technical" | "billing";
+
 function StaticLandingWidgetShowcase() {
   const { locale, t } = useApp();
-  const [selectedDeptIndex, setSelectedDeptIndex] = useState(0);
+  const isFa = locale === "fa";
+
+  const [selectedDeptKey, setSelectedDeptKey] = useState<LandingDeptKey>("sales");
   const [inputVal, setInputVal] = useState("");
-  const [customMessages, setCustomMessages] = useState<
-    readonly { readonly id: string; readonly text: string }[]
-  >([]);
+  const [minimized, setMinimized] = useState(false);
+  const [typingDept, setTypingDept] = useState<LandingDeptKey | null>(null);
+  const [customByDept, setCustomByDept] = useState<
+    Readonly<Record<LandingDeptKey, readonly DemoChatItem[]>>
+  >({
+    sales: [],
+    technical: [],
+    billing: [],
+  });
 
-  const depts = [
-    t("فروش و مشاوره خرید", "Sales & Pre-Purchase"),
-    t("پشتیبانی فنی", "Technical Support"),
-    t("امور مالی", "Billing"),
-  ];
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const replyTimerRef = useRef<number | null>(null);
 
-  const selectedDept = depts[selectedDeptIndex] ?? depts[0]!;
-
-  const baseMessages: readonly {
-    readonly id: string;
-    readonly from: "agent" | "visitor";
-    readonly text: string;
-    readonly time: string;
+  const depts: readonly {
+    readonly key: LandingDeptKey;
+    readonly emoji: string;
+    readonly label: string;
+    readonly specialist: string;
+    readonly seed: readonly DemoChatItem[];
+    readonly autoReply: string;
   }[] = [
     {
-      id: "m1",
-      from: "agent",
-      text: t(
-        "سلام 👋 به پشتیبانی زنده خوش آمدید. چطور می‌تونیم کمکتون کنیم؟",
-        "Hi 👋 Welcome to live support. How can we help you today?",
+      key: "sales",
+      emoji: "💼",
+      label: t("فروش و مشاوره خرید", "Sales & Pre-Purchase"),
+      specialist: t("کارشناس فروش آنلاین", "Sales Specialist Online"),
+      seed: [
+        {
+          id: "sales-1",
+          from: "agent",
+          text: t(
+            "سلام 👋 به بخش فروش PingDesk خوش آمدید. درباره امکانات، نصب چندسایته یا تیم‌ها سوالی دارید؟",
+            "Hi 👋 Welcome to PingDesk Sales. Have questions about multi-site support or team roles?",
+          ),
+          time: isFa ? "۱۴:۰۵" : "14:05",
+        },
+        {
+          id: "sales-2",
+          from: "visitor",
+          text: t(
+            "سلام! میشه برای هر وب‌سایت رنگ و دپارتمان‌های جداگانه تنظیم کرد؟",
+            "Hi! Can each website have its own brand colors and departments?",
+          ),
+          time: isFa ? "۱۴:۰۶" : "14:06",
+        },
+        {
+          id: "sales-3",
+          from: "agent",
+          text: t(
+            "بله! هر سایت کلید اختصاصی، دامنه‌های مجاز، استودیو رنگ و دپارتمان‌های کاملاً مجزای خودش را دارد.",
+            "Yes! Every site has its own Site Key, allowed domains, Color Studio, and isolated departments.",
+          ),
+          time: isFa ? "۱۴:۰۶" : "14:06",
+        },
+      ],
+      autoReply: t(
+        "عالی! پیام شما فقط در گفتگوی بخش «فروش» ثبت شد. همین الان می‌توانید رایگان فضای کاری خود را بسازید.",
+        "Got it! Your message stayed isolated in Sales. You can launch your free workspace right now.",
       ),
-      time: locale === "fa" ? "۱۴:۰۵" : "14:05",
     },
     {
-      id: "m2",
-      from: "visitor",
-      text: t(
-        "سلام! نصب ویجت روی پروژه Next.js چقدر زمان می‌بره؟",
-        "Hey! How long does it take to install the widget in Next.js?",
+      key: "technical",
+      emoji: "🛠️",
+      label: t("پشتیبانی فنی", "Technical Support"),
+      specialist: t("مهندس پشتیبانی آنلاین", "Support Engineer Online"),
+      seed: [
+        {
+          id: "tech-1",
+          from: "agent",
+          text: t(
+            "سلام 🛠️ بخش پشتیبانی فنی در خدمت شماست. نصب ویجت روی Next.js، React یا WordPress زیر ۲ دقیقه زمان می‌برد.",
+            "Hi 🛠️ Technical Support here. Installing the widget in Next.js, React, or WordPress takes under 2 minutes.",
+          ),
+          time: isFa ? "۱۴:۱۰" : "14:10",
+        },
+        {
+          id: "tech-2",
+          from: "visitor",
+          text: t(
+            "آیا استایل‌های ویجت با CSS سایت ما تداخل پیدا می‌کنه؟",
+            "Will the widget styles conflict with our site CSS?",
+          ),
+          time: isFa ? "۱۴:۱۱" : "14:11",
+        },
+        {
+          id: "tech-3",
+          from: "agent",
+          text: t(
+            "خیر، ویجت کاملاً داخل iframe ایزوله با هدر امنیتی CSP و اسکریپت زیر ۳ کیلوبایت اجرا می‌شود.",
+            "Never — it renders inside a fully isolated iframe with strict CSP and a sub-3KB async loader.",
+          ),
+          time: isFa ? "۱۴:۱۱" : "14:11",
+        },
+      ],
+      autoReply: t(
+        "پیام فنی شما فقط در بخش «پشتیبانی فنی» ثبت شد. برای دیدن کد دقیق فریم‌ورک خود صفحه راهنمای نصب را ببینید.",
+        "Your technical note stayed isolated in Tech Support. Check the Install Guide for your exact stack snippet.",
       ),
-      time: locale === "fa" ? "۱۴:۰۶" : "14:06",
     },
     {
-      id: "m3",
-      from: "agent",
-      text: t(
-        "کمتر از ۲ دقیقه! فقط یک تگ Script با کلید اختصاصی سایت‌تون قرار می‌دید و همه‌چیز با ایزوله‌سازی کامل اجرا میشه.",
-        "Under 2 minutes! Add one async Script tag with your Site Key and the widget runs fully isolated.",
+      key: "billing",
+      emoji: "💳",
+      label: t("امور مالی", "Billing"),
+      specialist: t("کارشناس مالی آنلاین", "Billing Specialist Online"),
+      seed: [
+        {
+          id: "bill-1",
+          from: "agent",
+          text: t(
+            "سلام 💳 بخش امور مالی و فاکتور در خدمت شماست. چطور می‌تونیم راهنماییتون کنیم؟",
+            "Hi 💳 Welcome to Billing & Invoices. How can we assist you today?",
+          ),
+          time: isFa ? "۱۴:۱۵" : "14:15",
+        },
+      ],
+      autoReply: t(
+        "پیام شما در بخش «امور مالی» ثبت شد و هیچ تداخلی با گفتگوهای فروش یا فنی ندارد.",
+        "Message logged in Billing — completely separated from Sales and Technical threads.",
       ),
-      time: locale === "fa" ? "۱۴:۰۶" : "14:06",
     },
   ];
 
-  const allMessages = [
-    ...baseMessages,
-    ...customMessages.map((m) => ({
-      id: m.id,
-      from: "visitor" as const,
-      text: m.text,
-      time: t("الآن", "Now"),
-    })),
+  const activeDept = depts.find((d) => d.key === selectedDeptKey) ?? depts[0]!;
+  const allMessages: readonly DemoChatItem[] = [
+    ...activeDept.seed,
+    ...customByDept[selectedDeptKey],
   ];
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [selectedDeptKey, allMessages.length, typingDept]);
+
+  useEffect(() => {
+    return () => {
+      if (replyTimerRef.current !== null) {
+        window.clearTimeout(replyTimerRef.current);
+      }
+    };
+  }, []);
 
   const sendDemo = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = inputVal.trim();
     if (!trimmed) return;
-    setCustomMessages((prev) => [...prev, { id: `v-${Date.now()}`, text: trimmed }]);
+
+    const targetDeptKey = selectedDeptKey;
+    const replyText = activeDept.autoReply;
+    const nowLabel = t("الآن", "Now");
+
+    setCustomByDept((prev) => ({
+      ...prev,
+      [targetDeptKey]: [
+        ...prev[targetDeptKey],
+        { id: `v-${Date.now()}`, from: "visitor", text: trimmed, time: nowLabel },
+      ],
+    }));
     setInputVal("");
+    setTypingDept(targetDeptKey);
+
+    if (replyTimerRef.current !== null) {
+      window.clearTimeout(replyTimerRef.current);
+    }
+    replyTimerRef.current = window.setTimeout(() => {
+      setTypingDept((curr) => (curr === targetDeptKey ? null : curr));
+      setCustomByDept((prev) => ({
+        ...prev,
+        [targetDeptKey]: [
+          ...prev[targetDeptKey],
+          {
+            id: `a-${Date.now()}`,
+            from: "agent",
+            text: replyText,
+            time: nowLabel,
+          },
+        ],
+      }));
+    }, 550);
   };
+
+  if (minimized) {
+    return (
+      <div className="mx-auto flex min-h-[420px] w-full max-w-[400px] flex-col items-center justify-center gap-4 rounded-3xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/70 p-8 text-center backdrop-blur-sm">
+        <p className="text-xs font-medium text-[var(--text-muted)]">
+          {t(
+            "ویجت دمو بسته شد — روی دکمه شناور کلیک کنید:",
+            "Demo widget minimized — click the launcher:",
+          )}
+        </p>
+        <button
+          type="button"
+          onClick={() => setMinimized(false)}
+          style={{ boxShadow: "var(--shadow-glow)" }}
+          className="inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-gradient-to-l from-[#4F46E5] to-[#6366F1] px-5 py-3 text-xs font-bold text-white transition-transform hover:scale-105"
+        >
+          <MessageSquare className="h-4 w-4" />
+          <span>{t("باز کردن گفتگوی زنده PingDesk", "Open PingDesk Live Chat")}</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
       style={{ boxShadow: "var(--shadow-floating)" }}
-      className="relative mx-auto w-full max-w-[390px] overflow-hidden rounded-3xl border border-[#2E374D] bg-[#11141C] text-[#F3F4F6]"
+      className="relative mx-auto w-full max-w-[404px] overflow-hidden rounded-3xl border border-[var(--border-strong)] bg-[#11141C] font-sans text-[#F3F4F6] ring-1 ring-white/5"
     >
       {/* Fixed Brand Indigo Header */}
-      <div className="bg-gradient-to-l from-[#4F46E5] to-[#6366F1] p-4 text-white">
-        <div className="flex items-center justify-between">
+      <div className="bg-gradient-to-l from-[#4F46E5] via-[#5750F1] to-[#6366F1] p-4 text-white">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 backdrop-blur-xs">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/20 backdrop-blur-xs">
               <MessageSquare className="h-4 w-4" />
             </span>
-            <div>
-              <p className="text-sm font-bold">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold leading-snug">
                 {t("پشتیبانی آنلاین PingDesk", "PingDesk Live Support")}
               </p>
-              <p className="flex items-center gap-1.5 text-[11px] text-indigo-100">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                {t("پاسخ‌گویی میانگین زیر ۴۰ ثانیه", "Avg. response under 40s")}
+              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-indigo-100">
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" />
+                </span>
+                <span>{activeDept.specialist}</span>
               </p>
             </div>
           </div>
-          <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px]">LIVE</span>
+
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide">
+              {t("دمو زنده", "LIVE DEMO")}
+            </span>
+            <button
+              type="button"
+              aria-label={t("بستن پنجره دمو", "Minimize demo widget")}
+              onClick={() => setMinimized(true)}
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-black/15 text-white transition-colors hover:bg-black/30"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
-        {/* Department Pills */}
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {depts.map((dept, idx) => (
-            <button
-              key={dept}
-              type="button"
-              onClick={() => setSelectedDeptIndex(idx)}
-              className={[
-                "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
-                selectedDeptIndex === idx
-                  ? "bg-white text-[#312E81]"
-                  : "bg-white/15 text-white hover:bg-white/25",
-              ].join(" ")}
-            >
-              {dept}
-            </button>
-          ))}
+        {/* Isolated Department Tabs */}
+        <div className="mt-3.5 flex flex-wrap gap-1.5" role="tablist">
+          {depts.map((dept) => {
+            const active = selectedDeptKey === dept.key;
+            const userMsgCount = customByDept[dept.key].filter((m) => m.from === "visitor").length;
+            return (
+              <button
+                key={dept.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedDeptKey(dept.key)}
+                className={[
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all",
+                  active
+                    ? "bg-white text-[#312E81] shadow-xs"
+                    : "bg-white/15 text-white hover:bg-white/25",
+                ].join(" ")}
+              >
+                <span>{dept.emoji}</span>
+                <span>{dept.label}</span>
+                {userMsgCount > 0 ? (
+                  <span
+                    className={[
+                      "inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold",
+                      active ? "bg-[#4F46E5] text-white" : "bg-black/25 text-white",
+                    ].join(" ")}
+                  >
+                    {userMsgCount}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Chat Messages */}
-      <div className="flex max-h-64 flex-col gap-2.5 overflow-y-auto p-4">
-        <p className="text-center text-[10px] text-[#94A3B8]">
-          {t("دپارتمان فعال:", "Active department:")} {selectedDept}
-        </p>
+      {/* Isolated Per-Department Chat Messages */}
+      <div
+        ref={scrollRef}
+        className="flex h-[268px] flex-col gap-2.5 overflow-y-auto bg-[#0F131C] p-4"
+      >
+        <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-[#202636] bg-[#171B26] px-2.5 py-0.5 text-[10px] text-[#94A3B8]">
+          <span>{activeDept.emoji}</span>
+          <span>
+            {t("گفتگوی مجزای بخش:", "Isolated thread:")}{" "}
+            <strong className="font-semibold text-[#E2E8F0]">{activeDept.label}</strong>
+          </span>
+        </div>
+
         {allMessages.map((m) => (
           <div
             key={m.id}
             className={[
               "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed",
               m.from === "visitor"
-                ? "ms-auto rounded-ee-sm bg-[#4F46E5] text-white"
-                : "me-auto rounded-es-sm border border-[#202636] bg-[#171B26] text-[#E2E8F0]",
+                ? "ms-auto rounded-ee-sm bg-[#4F46E5] text-white shadow-xs"
+                : "me-auto rounded-es-sm border border-[#232A3B] bg-[#171C28] text-[#E2E8F0]",
             ].join(" ")}
           >
-            <p>{m.text}</p>
-            <span className="mt-1 block text-end font-mono text-[9px] opacity-70">{m.time}</span>
+            <p className="whitespace-pre-wrap break-words">{m.text}</p>
+            <span className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
+              <span>{m.time}</span>
+              {m.from === "visitor" ? <Check className="h-3 w-3" /> : null}
+            </span>
           </div>
         ))}
+
+        {typingDept === selectedDeptKey ? (
+          <div className="me-auto inline-flex items-center gap-1.5 rounded-2xl rounded-es-sm border border-[#232A3B] bg-[#171C28] px-3.5 py-2 text-[11px] text-[#94A3B8]">
+            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#818CF8]" />
+            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#818CF8] [animation-delay:120ms]" />
+            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#818CF8] [animation-delay:240ms]" />
+            <span className="ms-1">{t("پشتیبان در حال نوشتن...", "Specialist is typing...")}</span>
+          </div>
+        ) : null}
       </div>
 
       {/* Interactive Demo Composer */}
       <form
         onSubmit={sendDemo}
-        className="flex items-center gap-2 border-t border-[#202636] bg-[#0D1017] p-3"
+        className="flex items-center gap-2 border-t border-[#202636] bg-[#0B0E15] p-3"
       >
         <input
           type="text"
           value={inputVal}
           onChange={(e) => setInputVal(e.target.value)}
-          placeholder={t("پیام آزمایشی بنویسید...", "Type a demo message...")}
-          className="h-9 flex-1 rounded-xl border border-[#202636] bg-[#171B26] px-3 text-xs text-white placeholder:text-[#64748B] focus:border-[#6366F1] focus:outline-none"
+          placeholder={t(
+            `پیام آزمایشی برای ${activeDept.label}...`,
+            `Try messaging ${activeDept.label}...`,
+          )}
+          className="h-9 flex-1 rounded-xl border border-[#262E42] bg-[#151A26] px-3 text-xs text-white placeholder:text-[#64748B] focus:border-[#6366F1] focus:outline-none"
         />
         <button
           type="submit"
           aria-label={t("ارسال پیام", "Send message")}
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl bg-[#4F46E5] text-white transition-colors hover:bg-[#4338CA]"
+          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#4F46E5] text-white transition-colors hover:bg-[#4338CA]"
         >
           <Send className="h-3.5 w-3.5" />
         </button>

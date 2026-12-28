@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/Button";
 import { ColorPickerPro } from "@/components/ui/ColorPickerPro";
 import { Badge, Breadcrumb, Card } from "@/components/ui/DataDisplay";
 import { Input, SegmentedControl, Switch, Textarea } from "@/components/ui/FormControls";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 import { getAutoContrastForeground, hexWithOpacityToRgba } from "@/lib/utils/color";
 import { widgetConfigDtoSchema, type WidgetConfigDto } from "@/lib/validation/schemas";
 import { DEFAULT_WIDGET_CONFIG } from "@/types/database";
@@ -28,7 +29,7 @@ import { DEFAULT_WIDGET_CONFIG } from "@/types/database";
 interface ApiEnvelope<T> {
   readonly success?: boolean;
   readonly data?: T;
-  readonly error?: { readonly message?: string };
+  readonly error?: { readonly code?: string; readonly message?: string };
 }
 
 interface VersionEntry {
@@ -93,8 +94,10 @@ export function WidgetStudioClient({
       const json = (await res.json().catch(() => ({}))) as ApiEnvelope<StudioLoadPayload>;
       if (!res.ok || !json.success || !json.data) {
         setErrorMsg(
-          json.error?.message ??
-            t("بارگذاری تنظیمات ویجت از سرور ناموفق بود.", "Failed to load widget configuration."),
+          localizeApiError(json.error, locale, {
+            fa: "بارگذاری تنظیمات ویجت از سرور ناموفق بود.",
+            en: "Failed to load widget configuration.",
+          }),
         );
         return;
       }
@@ -112,7 +115,7 @@ export function WidgetStudioClient({
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, siteId, t]);
+  }, [workspaceId, siteId, locale, t]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -151,9 +154,10 @@ export function WidgetStudioClient({
         published_version?: number;
       }>;
       if (!res.ok || !json.success) {
-        const msg =
-          json.error?.message ??
-          t("ذخیره پیش‌نویس در سرور ناموفق بود.", "Failed to save widget draft.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "ذخیره پیش‌نویس در سرور ناموفق بود.",
+          en: "Failed to save widget draft.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return false;
@@ -192,9 +196,10 @@ export function WidgetStudioClient({
       });
       const draftJson = (await draftRes.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!draftRes.ok || !draftJson.success) {
-        const msg =
-          draftJson.error?.message ??
-          t("ذخیره پیش‌نویس پیش از انتشار ناموفق بود.", "Failed to save draft before publishing.");
+        const msg = localizeApiError(draftJson.error, locale, {
+          fa: "ذخیره پیش‌نویس پیش از انتشار ناموفق بود.",
+          en: "Failed to save draft before publishing.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -210,9 +215,10 @@ export function WidgetStudioClient({
       }>;
 
       if (!pubRes.ok || !pubJson.success || !pubJson.data) {
-        const msg =
-          pubJson.error?.message ??
-          t("انتشار نسخه جدید ویجت ناموفق بود.", "Failed to publish widget configuration.");
+        const msg = localizeApiError(pubJson.error, locale, {
+          fa: "انتشار نسخه جدید ویجت ناموفق بود.",
+          en: "Failed to publish widget configuration.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -254,9 +260,10 @@ export function WidgetStudioClient({
         published_version: number;
       }>;
       if (!res.ok || !json.success || !json.data) {
-        const msg =
-          json.error?.message ??
-          t("بازگردانی به نسخه انتخاب‌شده ناموفق بود.", "Failed to rollback widget version.");
+        const msg = localizeApiError(json.error, locale, {
+          fa: "بازگردانی به نسخه انتخاب‌شده ناموفق بود.",
+          en: "Failed to rollback widget version.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;
@@ -492,19 +499,27 @@ export function WidgetStudioClient({
                   {t("مدل دکمه لانچر", "Launcher Style")}
                 </p>
                 <div className="grid grid-cols-5 gap-1.5">
-                  {(["bubble", "squircle", "pill", "card", "tab"] as const).map((styleKey) => (
+                  {(
+                    [
+                      { value: "bubble", label: t("حبابی", "Bubble") },
+                      { value: "squircle", label: t("مربع", "Squircle") },
+                      { value: "pill", label: t("کپسولی", "Pill") },
+                      { value: "card", label: t("کارت", "Card") },
+                      { value: "tab", label: t("تب", "Tab") },
+                    ] as const
+                  ).map((item) => (
                     <button
-                      key={styleKey}
+                      key={item.value}
                       type="button"
-                      onClick={() => setConfig((c) => ({ ...c, launcherStyle: styleKey }))}
+                      onClick={() => setConfig((c) => ({ ...c, launcherStyle: item.value }))}
                       className={[
-                        "cursor-pointer rounded-lg border px-2 py-2 text-[11px] font-medium capitalize transition-colors",
-                        config.launcherStyle === styleKey
+                        "cursor-pointer rounded-lg border px-2 py-2 text-[11px] font-medium transition-colors",
+                        config.launcherStyle === item.value
                           ? "border-[var(--primary-border)] bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]"
                           : "border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-muted)]",
                       ].join(" ")}
                     >
-                      {styleKey}
+                      {item.label}
                     </button>
                   ))}
                 </div>
@@ -672,7 +687,8 @@ export function WidgetStudioClient({
 
               <div
                 className={[
-                  "relative flex min-h-[540px] flex-col justify-end rounded-2xl border p-6 transition-colors",
+                  "relative flex min-h-[540px] flex-col justify-end rounded-2xl border px-6 pt-6 transition-colors",
+                  config.launcherStyle === "tab" ? "pb-0" : "pb-6",
                   hostBg === "dark"
                     ? "border-slate-800 bg-[#0B0F1A]"
                     : "border-slate-200 bg-slate-100",
@@ -724,7 +740,9 @@ export function WidgetStudioClient({
                         </span>
                       </div>
                       {config.showBranding ? (
-                        <p className="text-center text-[10px] opacity-50">Powered by PingDesk</p>
+                        <p className="text-center text-[10px] opacity-50">
+                          {t("قدرت‌گرفته از PingDesk", "Powered by PingDesk")}
+                        </p>
                       ) : null}
                     </div>
                   </div>

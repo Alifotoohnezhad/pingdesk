@@ -10,11 +10,16 @@ export interface SendOtpEmailParams {
   readonly locale?: "fa" | "en";
 }
 
+export interface SendOtpEmailResult {
+  readonly sent: boolean;
+  readonly reason?: "NOT_CONFIGURED" | "SANDBOX_RECIPIENT_RESTRICTED" | "DELIVERY_FAILED";
+}
+
 /**
  * Dispatches 6-digit verification codes via Resend.
  * Raw OTP values are NEVER written to logs.
  */
-export async function sendOtpEmail(params: SendOtpEmailParams): Promise<{ sent: boolean }> {
+export async function sendOtpEmail(params: SendOtpEmailParams): Promise<SendOtpEmailResult> {
   const env = getServerEnv();
   const isFa = (params.locale ?? "fa") === "fa";
 
@@ -64,7 +69,7 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<{ sent: 
       purpose: params.purpose,
       recipientDomain: params.to.split("@")[1] ?? "unknown",
     });
-    return { sent: false };
+    return { sent: false, reason: "NOT_CONFIGURED" };
   }
 
   const resend = new Resend(env.RESEND_API_KEY);
@@ -76,11 +81,19 @@ export async function sendOtpEmail(params: SendOtpEmailParams): Promise<{ sent: 
   });
 
   if (error) {
+    const errMessage = typeof error.message === "string" ? error.message : "";
+    const isSandboxRestriction =
+      /only send testing emails to your own email address|verify a domain/i.test(errMessage);
     logEvent("error", "email.resend_delivery_failed", {
       purpose: params.purpose,
       errorName: error.name,
+      errorMessage: errMessage.slice(0, 240),
+      recipientDomain: params.to.split("@")[1] ?? "unknown",
     });
-    return { sent: false };
+    return {
+      sent: false,
+      reason: isSandboxRestriction ? "SANDBOX_RECIPIENT_RESTRICTED" : "DELIVERY_FAILED",
+    };
   }
 
   logEvent("info", "email.otp_dispatched", {

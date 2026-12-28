@@ -9,6 +9,7 @@ import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 import { Badge, Card } from "@/components/ui/DataDisplay";
 import { Input } from "@/components/ui/FormControls";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 
 const STARTER_DEPTS = [
   { id: "sales", emoji: "💼", nameFa: "فروش و مشاوره خرید", nameEn: "Sales & Pre-Purchase" },
@@ -66,15 +67,13 @@ export default function OnboardingPage() {
       const data = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         data?: { workspace?: { slug: string }; site?: { id: string } };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !data.success || !data.data?.workspace?.slug) {
-        const msg =
-          data.error?.message ??
-          t(
-            "ساخت فضای کاری ناموفق بود. لطفاً اطلاعات را بررسی کرده و دوباره تلاش کنید.",
-            "Failed to create workspace. Please review your details and try again.",
-          );
+        const msg = localizeApiError(data.error, locale, {
+          fa: "ساخت فضای کاری ناموفق بود. لطفاً اطلاعات را بررسی کرده و دوباره تلاش کنید.",
+          en: "Failed to create workspace. Please review your details and try again.",
+        });
         setErrorMsg(msg);
         pushToast({ title: msg, variant: "danger" });
         return;

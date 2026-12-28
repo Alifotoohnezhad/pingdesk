@@ -11,6 +11,8 @@ export type AppErrorCode =
   | "RATE_LIMITED"
   | "PAYLOAD_TOO_LARGE"
   | "UNSUPPORTED_MEDIA_TYPE"
+  | "ATTACHMENTS_DISABLED"
+  | "EMAIL_DELIVERY_FAILED"
   | "INTERNAL_ERROR";
 
 export class AppError extends Error {
@@ -55,6 +57,26 @@ export function toSafeApiError(
   requestId: string,
 ): { statusCode: number; body: ApiResponse<never> } {
   if (error instanceof AppError) {
+    // Allow explicit 503 machine-readable operational errors (never exposing secrets/DB details)
+    if (
+      error.statusCode === 503 &&
+      (error.code === "ATTACHMENTS_DISABLED" || error.code === "EMAIL_DELIVERY_FAILED")
+    ) {
+      return {
+        statusCode: 503,
+        body: {
+          success: false,
+          data: null,
+          meta: null,
+          error: {
+            code: error.code,
+            message: error.message,
+            requestId,
+          },
+        },
+      };
+    }
+
     // Never expose internal messages or details on 5xx errors
     if (error.statusCode >= 500) {
       return {

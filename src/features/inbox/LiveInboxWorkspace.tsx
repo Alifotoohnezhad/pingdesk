@@ -21,6 +21,7 @@ import type {
   InboxMacro,
   InboxMessage,
 } from "@/features/inbox/types";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 import { getSupabaseBrowserClient, syncRealtimeAuth } from "@/lib/supabase/client";
 import type { ConversationPriority, ConversationStatus, Locale } from "@/types/domain";
 
@@ -276,8 +277,10 @@ export function LiveInboxWorkspace({
         >;
         if (!res.ok || !json.success || !Array.isArray(json.data)) {
           setListError(
-            json.error?.message ??
-              t("بارگذاری صندوق گفتگو ناموفق بود.", "Failed to load inbox conversations."),
+            localizeApiError(json.error, locale, {
+              fa: "بارگذاری صندوق گفتگو ناموفق بود.",
+              en: "Failed to load inbox conversations.",
+            }),
           );
           if (!opts?.append) setConversations([]);
           return;
@@ -323,8 +326,10 @@ export function LiveInboxWorkspace({
         const json = (await res.json().catch(() => ({}))) as ApiEnvelope<readonly RawMessageRow[]>;
         if (!res.ok || !json.success || !Array.isArray(json.data)) {
           setMessagesError(
-            json.error?.message ??
-              t("بارگذاری پیام‌های گفتگو ناموفق بود.", "Failed to load messages."),
+            localizeApiError(json.error, locale, {
+              fa: "بارگذاری پیام‌های گفتگو ناموفق بود.",
+              en: "Failed to load messages.",
+            }),
           );
           return;
         }
@@ -484,8 +489,10 @@ export function LiveInboxWorkspace({
       const upJson = (await upRes.json().catch(() => ({}))) as ApiEnvelope<unknown>;
       if (!upRes.ok || !upJson.success) {
         throw new Error(
-          upJson.error?.message ??
-            t("آپلود فایل پیوست ناموفق بود.", "Failed to upload attachment."),
+          localizeApiError(upJson.error, locale, {
+            fa: "آپلود فایل پیوست ناموفق بود.",
+            en: "Failed to upload attachment.",
+          }),
         );
       }
     }
@@ -511,7 +518,10 @@ export function LiveInboxWorkspace({
 
     if (!res.ok || !json.success || !json.data?.message) {
       throw new Error(
-        json.error?.message ?? t("ارسال پیام در سرور ناموفق بود.", "Failed to persist message."),
+        localizeApiError(json.error, locale, {
+          fa: "ارسال پیام در سرور ناموفق بود.",
+          en: "Failed to persist message.",
+        }),
       );
     }
 
@@ -701,9 +711,10 @@ export function LiveInboxWorkspace({
       if (!res.ok || !json.success || !json.data) {
         setConversations((prev) => prev.map((c) => (c.id === prevSnapshot.id ? prevSnapshot : c)));
         pushToast({
-          title:
-            json.error?.message ??
-            t("به‌روزرسانی گفتگو در سرور ناموفق بود.", "Failed to update conversation."),
+          title: localizeApiError(json.error, locale, {
+            fa: "به‌روزرسانی گفتگو در سرور ناموفق بود.",
+            en: "Failed to update conversation.",
+          }),
           variant: "danger",
         });
         return;

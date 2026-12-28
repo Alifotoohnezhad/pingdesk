@@ -677,7 +677,7 @@ export function InstallGuideClient({ serverData }: { readonly serverData: Instal
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <Link href={`/widget/${encodeURIComponent(sanitizedSiteKey)}`}>
+              <Link href="/widget/pk_live_demo_site_01">
                 <Button variant="secondary" size="sm">
                   {isFa ? "مشاهده پیش‌نمایش ایزوله ویجت" : "Open Isolated Widget Preview"}
                 </Button>

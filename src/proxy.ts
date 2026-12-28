@@ -2,13 +2,21 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveWidgetDocumentCsp } from "@/lib/widget/widget-csp";
 
-const PROTECTED_PREFIXES = ["/w/", "/settings/", "/onboarding"];
+const PROTECTED_PREFIXES = ["/w/", "/settings/", "/onboarding", "/profile"];
 const AUTH_GUEST_ONLY_PATHS = ["/login", "/register"];
+const BUILTIN_DEMO_SITE_KEYS = new Set(["pk_live_demo_site_01", "pk_live_your_site_key"]);
+
+function hasSupabaseAuthCookie(request: NextRequest): boolean {
+  return request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith("sb-") && cookie.name.includes("auth-token"));
+}
 
 /**
  * Next.js 16 Proxy:
  * 1. Dynamic per-site CSP (`frame-ancestors`) on `/widget/:siteKey` derived strictly from DB `site_domains`.
- * 2. Initial navigation guard + official `@supabase/ssr` session cookie refresh.
+ * 2. Fast-path navigation guard + official `@supabase/ssr` session cookie refresh
+ *    (avoids unnecessary remote Supabase network round-trips on public pages or cookie-less requests).
  * Note: Every API route independently re-verifies auth and RBAC.
  */
 export async function proxy(request: NextRequest) {
@@ -17,11 +25,37 @@ export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isProd = process.env.NODE_ENV === "production";
 
+  // API routes handle their own auth, CSRF, and rate limiting directly
+  if (pathname.startsWith("/api/")) {
+    return response;
+  }
+
   // Dynamic server-side CSP for embeddable widget documents (never trusts client Origin)
   if (pathname === "/widget" || pathname.startsWith("/widget/")) {
     const segments = pathname.split("/").filter(Boolean);
     const siteKey =
       segments.length === 2 && segments[0] === "widget" ? (segments[1] ?? null) : null;
+
+    if (siteKey && BUILTIN_DEMO_SITE_KEYS.has(siteKey)) {
+      response.headers.set(
+        "Content-Security-Policy",
+        [
+          "default-src 'self'",
+          "base-uri 'self'",
+          "form-action 'self'",
+          "frame-ancestors 'self'",
+          "object-src 'none'",
+          "img-src 'self' data: blob: https:",
+          "font-src 'self' https://fonts.gstatic.com",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
+          "connect-src 'self'",
+        ].join("; "),
+      );
+      response.headers.set("Cache-Control", "private, no-store, max-age=0");
+      return response;
+    }
+
     const resolved = await resolveWidgetDocumentCsp({ siteKey, isProd });
     response.headers.set("Content-Security-Policy", resolved.csp);
     response.headers.set("Cache-Control", "private, no-store, max-age=0");
@@ -29,13 +63,35 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-
   // Enforce pre-auth cookie presence on /verify-otp
   if (pathname === "/verify-otp" && !request.cookies.get("pd_otp_challenge")?.value) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
+
+  const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
+  const isGuestOnly = AUTH_GUEST_ONLY_PATHS.includes(pathname);
+
+  // Skip remote Supabase auth call on public routes (/, /install, /forgot-password, etc.)
+  if (!isProtected && !isGuestOnly) {
+    return response;
+  }
+
+  const hasAuthCookie = hasSupabaseAuthCookie(request);
+
+  // Fast-path redirect for protected pages when no session cookie exists (0ms, no remote call)
+  if (isProtected && !hasAuthCookie) {
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("next", pathname);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  // Fast-path pass-through for /login and /register when no session cookie exists
+  if (isGuestOnly && !hasAuthCookie) {
+    return response;
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
     return response;
@@ -67,15 +123,22 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
   if (isProtected && !user) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  if (AUTH_GUEST_ONLY_PATHS.includes(pathname) && user) {
-    return NextResponse.redirect(new URL("/w/default", request.url));
+  if (isGuestOnly && user) {
+    const { data: membership } = await supabase
+      .from("workspace_members")
+      .select("workspaces!inner ( slug )")
+      .eq("user_id", user.id)
+      .eq("status", "ACTIVE")
+      .limit(1)
+      .maybeSingle();
+    const slug = (membership?.workspaces as { slug?: string } | null)?.slug;
+    return NextResponse.redirect(new URL(slug ? `/w/${slug}` : "/onboarding", request.url));
   }
 
   return response;

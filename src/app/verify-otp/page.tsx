@@ -7,11 +7,12 @@ import { RefreshCw } from "lucide-react";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
+import { localizeApiError } from "@/lib/errors/localize-api-error";
 
 function VerifyOtpForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const { dict, locale, t, pushToast } = useApp();
+  const { dict, locale, t, pushToast, clearAuthDraft } = useApp();
   const maskedEmail = params.get("email") ?? "";
   const isSignup = params.get("mode") === "signup";
 
@@ -69,18 +70,21 @@ function VerifyOtpForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         success?: boolean;
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !data.success) {
         setError(
-          data.error?.message ??
-            t("کد واردشده نادرست یا منقضی شده است.", "Invalid or expired verification code."),
+          localizeApiError(data.error, locale, {
+            fa: "کد واردشده نادرست یا منقضی شده است.",
+            en: "Invalid or expired verification code.",
+          }),
         );
         return;
       }
 
+      clearAuthDraft();
       pushToast({ title: t("ورود با موفقیت تأیید شد", "Sign-in verified"), variant: "success" });
       router.push("/onboarding");
     } catch {
@@ -99,11 +103,16 @@ function VerifyOtpForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ locale }),
       });
-      const data = (await res.json()) as { success?: boolean; error?: { message?: string } };
+      const data = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        error?: { code?: string; message?: string };
+      };
       if (!res.ok || !data.success) {
         setError(
-          data.error?.message ??
-            t("امکان ارسال مجدد کد وجود ندارد.", "Unable to resend verification code."),
+          localizeApiError(data.error, locale, {
+            fa: "امکان ارسال مجدد کد وجود ندارد.",
+            en: "Unable to resend verification code.",
+          }),
         );
         return;
       }
@@ -195,7 +204,10 @@ function VerifyOtpForm() {
               ? t(`ارسال مجدد تا ${cooldown} ثانیه`, `Resend in ${cooldown}s`)
               : dict.auth.resendBtn}
           </button>
-          <Link href="/login" className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+          <Link
+            href={isSignup ? "/register" : "/login"}
+            className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
             {t("تغییر ایمیل", "Change email")}
           </Link>
         </div>
