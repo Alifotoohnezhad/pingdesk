@@ -21,8 +21,9 @@ import {
 import { PingDeskLogo } from "@/components/brand/PingDeskLogo";
 import { useApp } from "@/components/providers/AppProviders";
 import { Avatar, Badge } from "@/components/ui/DataDisplay";
-import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { CommandMenu, type CommandItem } from "@/components/ui/Overlays";
+import { hasSitePermission, hasWorkspacePermission, type TenantRole } from "@/config/permissions";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface DashboardShellProps {
   readonly workspaceSlug?: string;
@@ -30,6 +31,7 @@ export interface DashboardShellProps {
   readonly userName?: string | undefined;
   readonly userEmail?: string;
   readonly userAvatarUrl?: string | null;
+  readonly userRole?: TenantRole | null;
   readonly children: React.ReactNode;
   readonly fullBleed?: boolean;
 }
@@ -40,6 +42,7 @@ export function DashboardShell({
   userName,
   userEmail = "",
   userAvatarUrl = null,
+  userRole = null,
   children,
   fullBleed = false,
 }: DashboardShellProps) {
@@ -48,48 +51,96 @@ export function DashboardShell({
   const { dict, t, commandOpen, setCommandOpen, pushToast } = useApp();
 
   const resolvedUserName = userName?.trim() || userEmail || t("حساب کاربری", "Account");
+  const isAgentScoped = userRole === "AGENT" || userRole === "VIEWER";
+  const canManageWidget = userRole ? hasSitePermission(userRole, "studio:publish") : !isAgentScoped;
+  const canManageDept = userRole
+    ? hasSitePermission(userRole, "department:manage")
+    : !isAgentScoped;
+  const canManageDomains = userRole
+    ? hasWorkspacePermission(userRole, "security:manage")
+    : !isAgentScoped;
+  const canManageBilling = userRole
+    ? hasWorkspacePermission(userRole, "billing:read")
+    : !isAgentScoped;
 
-  const navItems = useMemo(
-    () => [
+  const navItems = useMemo(() => {
+    const items: Array<{
+      label: string;
+      href: string;
+      icon: typeof LayoutDashboard;
+      badge?: string;
+    }> = [
       {
-        label: t("نمای کلی و آمار", "Overview & Analytics"),
+        label: isAgentScoped
+          ? t("نمای کلی و آمار من", "My Overview & Stats")
+          : t("نمای کلی و آمار", "Overview & Analytics"),
         href: `/w/${workspaceSlug}`,
         icon: LayoutDashboard,
       },
       {
-        label: dict.nav.inbox,
+        label: isAgentScoped ? t("صندوق گفتگوی من", "My Assigned Inbox") : dict.nav.inbox,
         href: `/w/${workspaceSlug}/s/${siteId}/inbox`,
         icon: Inbox,
         badge: t("زنده", "Live"),
       },
-      {
+    ];
+    if (canManageWidget) {
+      items.push({
         label: dict.nav.studio,
         href: `/w/${workspaceSlug}/s/${siteId}/studio`,
         icon: Palette,
-      },
-      {
+      });
+    }
+    if (canManageDept) {
+      items.push({
         label: dict.nav.team,
         href: `/w/${workspaceSlug}/s/${siteId}/team`,
         icon: Users,
-      },
-      {
+      });
+    }
+    if (canManageDomains) {
+      items.push({
         label: dict.nav.diagnostics,
         href: `/w/${workspaceSlug}/s/${siteId}/diagnostics`,
         icon: Wrench,
-      },
-    ],
-    [dict, t, workspaceSlug, siteId],
-  );
+      });
+    }
+    return items;
+  }, [
+    dict,
+    t,
+    workspaceSlug,
+    siteId,
+    isAgentScoped,
+    canManageWidget,
+    canManageDept,
+    canManageDomains,
+  ]);
 
-  const workspaceNavItems = useMemo(
-    () => [
+  const workspaceNavItems = useMemo(() => {
+    if (isAgentScoped) {
+      return [
+        {
+          label: t("تنظیمات شخصی", "Personal Settings"),
+          href: `/w/${workspaceSlug}/settings`,
+          icon: Settings,
+        },
+      ];
+    }
+    const items = [
       { label: dict.nav.sites, href: `/w/${workspaceSlug}/sites`, icon: Globe },
       { label: dict.nav.workspaces, href: `/w/${workspaceSlug}/workspaces`, icon: Building2 },
-      { label: dict.nav.billing, href: `/w/${workspaceSlug}/billing`, icon: CreditCard },
-      { label: dict.nav.settings, href: `/w/${workspaceSlug}/settings`, icon: Settings },
-    ],
-    [dict, workspaceSlug],
-  );
+    ];
+    if (canManageBilling) {
+      items.push({
+        label: dict.nav.billing,
+        href: `/w/${workspaceSlug}/billing`,
+        icon: CreditCard,
+      });
+    }
+    items.push({ label: dict.nav.settings, href: `/w/${workspaceSlug}/settings`, icon: Settings });
+    return items;
+  }, [dict, t, workspaceSlug, isAgentScoped, canManageBilling]);
 
   const commandItems = useMemo<CommandItem[]>(
     () => [
@@ -108,11 +159,11 @@ export function DashboardShell({
         onSelect: () => router.push(n.href),
       })),
       {
-        id: "/settings/profile",
+        id: "/profile",
         label: dict.nav.profile,
         group: t("حساب کاربری", "Account"),
         icon: <Settings className="h-4 w-4" />,
-        onSelect: () => router.push("/settings/profile"),
+        onSelect: () => router.push("/profile"),
       },
       {
         id: "/settings/security/mfa",
@@ -163,10 +214,26 @@ export function DashboardShell({
           <Link href={`/w/${workspaceSlug}`}>
             <PingDeskLogo size={30} showWordmark />
           </Link>
-          <Badge tone="primary" dot>
-            {workspaceSlug}
+          <Badge tone={isAgentScoped ? "success" : "primary"} dot>
+            {isAgentScoped ? t("پشتیبان", "AGENT") : workspaceSlug}
           </Badge>
         </div>
+
+        {isAgentScoped ? (
+          <div className="shrink-0 border-b border-[var(--border-default)] px-3 py-2">
+            <div className="rounded-xl border border-[var(--success-border)] bg-[var(--success-bg)] px-3 py-2">
+              <p className="text-[11px] font-bold text-[var(--success-fg)]">
+                {t("پنل مستقل پشتیبان سایت", "Isolated Site Agent Portal")}
+              </p>
+              <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                {t(
+                  "ایزوله‌شده با RLS • فقط گفتگوهای محول‌شده به شما",
+                  "RLS-isolated • Assigned conversations only",
+                )}
+              </p>
+            </div>
+          </div>
+        ) : null}
 
         {/* Command Palette Trigger */}
         <div className="shrink-0 p-3">
@@ -322,22 +389,13 @@ export function DashboardShell({
           className="pb-safe fixed inset-x-0 inset-be-0 z-30 flex items-center justify-around border-t border-[var(--border-default)] bg-[var(--bg-sidebar)]/95 px-2 pt-1.5 backdrop-blur-md lg:hidden"
         >
           {[
+            ...navItems.slice(0, 4),
             {
-              label: t("نمای کلی", "Overview"),
-              href: `/w/${workspaceSlug}`,
-              icon: LayoutDashboard,
-            },
-            { label: dict.nav.inbox, href: `/w/${workspaceSlug}/s/${siteId}/inbox`, icon: Inbox },
-            {
-              label: dict.nav.studio,
-              href: `/w/${workspaceSlug}/s/${siteId}/studio`,
-              icon: Palette,
-            },
-            { label: dict.nav.team, href: `/w/${workspaceSlug}/s/${siteId}/team`, icon: Users },
-            {
-              label: dict.nav.diagnostics,
-              href: `/w/${workspaceSlug}/s/${siteId}/diagnostics`,
-              icon: Wrench,
+              label: isAgentScoped ? t("تنظیمات", "Settings") : dict.nav.diagnostics,
+              href: isAgentScoped
+                ? `/w/${workspaceSlug}/settings`
+                : `/w/${workspaceSlug}/s/${siteId}/diagnostics`,
+              icon: isAgentScoped ? Settings : Wrench,
             },
           ].map((item) => {
             const active = pathname === item.href;

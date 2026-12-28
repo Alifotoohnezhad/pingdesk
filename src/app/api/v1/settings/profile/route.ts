@@ -12,9 +12,26 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
+const VALID_WORKDAYS = ["sat", "sun", "mon", "tue", "wed", "thu", "fri"] as const;
+
 const updateProfileSchema = z
   .object({
     fullName: z.string().trim().min(2).max(80).optional(),
+    jobTitle: z.string().trim().max(80).optional(),
+    bio: z.string().trim().max(300).optional(),
+    phoneExt: z.string().trim().max(30).optional(),
+    chatSignature: z.string().trim().max(160).optional(),
+    timezone: z.string().trim().min(2).max(60).optional(),
+    shiftStart: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/)
+      .optional(),
+    shiftEnd: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/)
+      .optional(),
+    workdays: z.array(z.enum(VALID_WORKDAYS)).max(7).optional(),
+    maxConcurrentChats: z.number().int().min(1).max(20).optional(),
     locale: z.enum(["fa", "en"]).optional(),
     theme: z.enum(["dark", "light"]).optional(),
     newPassword: z
@@ -57,6 +74,9 @@ export async function GET() {
       }
     }
 
+    const { data: authData } = await supabase.auth.getUser();
+    const metadata = authData.user?.user_metadata ?? {};
+
     return NextResponse.json(
       createSuccessResponse(
         {
@@ -64,6 +84,19 @@ export async function GET() {
           email: data.email,
           full_name: data.full_name,
           avatar_url: avatarUrl,
+          job_title: typeof metadata.job_title === "string" ? metadata.job_title : "",
+          bio: typeof metadata.bio === "string" ? metadata.bio : "",
+          phone_ext: typeof metadata.phone_ext === "string" ? metadata.phone_ext : "",
+          chat_signature:
+            typeof metadata.chat_signature === "string" ? metadata.chat_signature : "",
+          timezone: typeof metadata.timezone === "string" ? metadata.timezone : "Asia/Tehran",
+          shift_start: typeof metadata.shift_start === "string" ? metadata.shift_start : "09:00",
+          shift_end: typeof metadata.shift_end === "string" ? metadata.shift_end : "18:00",
+          workdays: Array.isArray(metadata.workdays)
+            ? metadata.workdays
+            : ["sat", "sun", "mon", "tue", "wed"],
+          max_concurrent_chats:
+            typeof metadata.max_concurrent_chats === "number" ? metadata.max_concurrent_chats : 6,
           locale: data.locale,
           theme: data.theme,
           updated_at: data.updated_at,
@@ -109,24 +142,45 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    if (parsed.data.newPassword) {
-      const { error: pwdErr } = await supabase.auth.updateUser({
-        password: parsed.data.newPassword,
+    const authMetaPatch: Record<string, unknown> = {};
+    if (parsed.data.fullName !== undefined) authMetaPatch["full_name"] = parsed.data.fullName;
+    if (parsed.data.jobTitle !== undefined) authMetaPatch["job_title"] = parsed.data.jobTitle;
+    if (parsed.data.bio !== undefined) authMetaPatch["bio"] = parsed.data.bio;
+    if (parsed.data.phoneExt !== undefined) authMetaPatch["phone_ext"] = parsed.data.phoneExt;
+    if (parsed.data.chatSignature !== undefined) {
+      authMetaPatch["chat_signature"] = parsed.data.chatSignature;
+    }
+    if (parsed.data.timezone !== undefined) authMetaPatch["timezone"] = parsed.data.timezone;
+    if (parsed.data.shiftStart !== undefined) authMetaPatch["shift_start"] = parsed.data.shiftStart;
+    if (parsed.data.shiftEnd !== undefined) authMetaPatch["shift_end"] = parsed.data.shiftEnd;
+    if (parsed.data.workdays !== undefined) authMetaPatch["workdays"] = parsed.data.workdays;
+    if (parsed.data.maxConcurrentChats !== undefined) {
+      authMetaPatch["max_concurrent_chats"] = parsed.data.maxConcurrentChats;
+    }
+
+    if (parsed.data.newPassword || Object.keys(authMetaPatch).length > 0) {
+      const { error: authUpdateErr } = await supabase.auth.updateUser({
+        ...(parsed.data.newPassword ? { password: parsed.data.newPassword } : {}),
+        ...(Object.keys(authMetaPatch).length > 0 ? { data: authMetaPatch } : {}),
       });
-      if (pwdErr) {
+      if (authUpdateErr) {
         throw new AppError({
           code: "BAD_REQUEST",
-          message: "Unable to update password.",
+          message: parsed.data.newPassword
+            ? "Unable to update password."
+            : "Unable to update profile metadata.",
           statusCode: 400,
         });
       }
-      await writeAuditLog({
-        actorUserId: user.userId,
-        action: "auth.password_changed",
-        resourceType: "user",
-        resourceId: user.userId,
-        ipAddress: extractClientIp(req),
-      });
+      if (parsed.data.newPassword) {
+        await writeAuditLog({
+          actorUserId: user.userId,
+          action: "auth.password_changed",
+          resourceType: "user",
+          resourceId: user.userId,
+          ipAddress: extractClientIp(req),
+        });
+      }
     }
 
     return NextResponse.json(createSuccessResponse({ updated: true }, requestId));

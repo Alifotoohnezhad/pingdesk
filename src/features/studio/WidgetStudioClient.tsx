@@ -583,7 +583,11 @@ export function WidgetStudioClient({
               />
               <div className="space-y-3 border-t border-[var(--border-default)] pt-3">
                 <Switch
-                  label={t("انتخاب دپارتمان پیش از شروع گفتگو", "Department Routing")}
+                  label={t("انتخاب دپارتمان پیش از شروع گفتگو", "Pre-Chat Department Picker")}
+                  description={t(
+                    "در حالت خاموش (پیشنهادی)، مشتری مستقیم پیام می‌دهد و پشتیبان در صورت نیاز گفتگو را به بخش دیگر ارجاع می‌دهد.",
+                    "When off (recommended), visitors chat immediately and agents transfer departments via Warm Handoff.",
+                  )}
                   checked={config.enableDeptRouting}
                   onChange={(enableDeptRouting) => setConfig((c) => ({ ...c, enableDeptRouting }))}
                 />
@@ -687,7 +691,7 @@ export function WidgetStudioClient({
 
               <div
                 className={[
-                  "relative flex min-h-[540px] flex-col justify-end rounded-2xl border px-6 pt-6 transition-colors",
+                  "relative flex min-h-[640px] flex-col justify-end rounded-2xl border px-6 pt-6 transition-colors",
                   config.launcherStyle === "tab" ? "pb-0" : "pb-6",
                   hostBg === "dark"
                     ? "border-slate-800 bg-[#0B0F1A]"
@@ -698,53 +702,277 @@ export function WidgetStudioClient({
                 {previewOpen ? (
                   <div
                     className={[
-                      "mb-3 flex w-full max-w-[360px] flex-col overflow-hidden border shadow-2xl",
+                      "mb-3 flex h-[560px] w-full max-w-[392px] flex-col overflow-hidden border shadow-2xl",
                       isWidgetDark
-                        ? "border-white/10 bg-[#0F131F] text-white"
+                        ? "border-white/12 bg-[#0D111A] text-white"
                         : "border-slate-200 bg-white text-slate-900",
                     ].join(" ")}
                     style={{ borderRadius: `${config.borderRadius}px` }}
                   >
-                    <div className="p-4" style={{ backgroundColor: headerBg, color: headerFg }}>
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-extrabold">{config.headerTitle}</p>
-                        <span className="rounded-full bg-black/20 px-2 py-0.5 text-[10px]">
-                          {previewOnline ? t("پاسخ‌گویی آنلاین", "Online") : t("آفلاین", "Offline")}
+                    <div
+                      className="relative shrink-0 overflow-hidden px-4 pt-4 pb-3.5"
+                      style={{
+                        background: `linear-gradient(135deg, ${headerBg} 0%, color-mix(in srgb, ${config.brandHex} 72%, #06b6d4) 100%)`,
+                        color: headerFg,
+                      }}
+                    >
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-10 -start-10 h-36 w-36 rounded-full bg-white/20 blur-2xl"
+                      />
+                      <div className="relative flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/18 text-sm font-black backdrop-blur-sm">
+                            P
+                          </div>
+                          <div>
+                            <p className="text-sm font-extrabold">{config.headerTitle}</p>
+                            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] opacity-90">
+                              <span
+                                className={[
+                                  "h-1.5 w-1.5 rounded-full",
+                                  previewOnline
+                                    ? "bg-emerald-300 shadow-[0_0_0_3px_rgba(52,211,153,0.3)]"
+                                    : "bg-amber-300",
+                                ].join(" ")}
+                              />
+                              <span>
+                                {previewOnline
+                                  ? t("آنلاین • آماده پاسخ‌گویی", "Online • Ready to help")
+                                  : t("آفلاین • ثبت پیام ایمیلی", "Offline • Email reply")}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewOpen(false)}
+                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-black/15 text-xs hover:bg-black/30"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <div className="relative mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-black/18 px-3 py-1.5 text-[11px] backdrop-blur-md">
+                        <span className="truncate font-semibold">
+                          {config.enableDeptRouting
+                            ? t("📋 انتخاب دپارتمان پیش از چت", "📋 Pre-chat department menu")
+                            : t(
+                                "💳 امور مالی و فاکتور • پاسخ‌گویی زنده",
+                                "💳 Billing & Invoices • Live",
+                              )}
+                        </span>
+                        <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px]">
+                          {t("⚡ زیر ۱ دقیقه", "⚡ < 1 min")}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs opacity-90">{config.welcomeMessage}</p>
                     </div>
-                    <div className="space-y-3 p-4 text-xs">
+
+                    <div
+                      className={[
+                        "flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-xs",
+                        isWidgetDark
+                          ? "bg-[radial-gradient(280px_180px_at_50%_0%,rgba(99,102,241,0.08),transparent_70%),#0B0E16]"
+                          : "bg-gradient-to-b from-slate-50 to-white",
+                      ].join(" ")}
+                    >
+                      {config.enableDeptRouting ? (
+                        <div className="space-y-2.5">
+                          <div
+                            className={[
+                              "rounded-2xl border px-3.5 py-2.5 text-xs leading-relaxed",
+                              isWidgetDark
+                                ? "border-white/10 bg-white/[0.03] text-slate-300"
+                                : "border-slate-200 bg-white text-slate-700",
+                            ].join(" ")}
+                          >
+                            {config.welcomeMessage}
+                          </div>
+                          {[
+                            {
+                              emoji: "💼",
+                              fa: "فروش و مشاوره خرید",
+                              en: "Sales & Pre-Purchase",
+                              descFa: "راهنمایی خرید و انتخاب پلن مناسب",
+                              descEn: "Plans, pricing & pre-purchase advice",
+                              color: "#6366F1",
+                            },
+                            {
+                              emoji: "🛠️",
+                              fa: "پشتیبانی فنی و باگ",
+                              en: "Technical Support",
+                              descFa: "نصب اسکریپت، CSP و رفع خطا",
+                              descEn: "Script install, CSP & troubleshooting",
+                              color: "#0EA5E9",
+                            },
+                            {
+                              emoji: "💳",
+                              fa: "امور مالی و فاکتور",
+                              en: "Billing & Invoices",
+                              descFa: "صدور فاکتور رسمی و پیگیری پرداخت",
+                              descEn: "Official invoices & payment tracking",
+                              color: "#10B981",
+                            },
+                          ].map((dept) => (
+                            <div
+                              key={dept.en}
+                              className={[
+                                "flex items-center justify-between gap-2.5 rounded-2xl border p-3",
+                                isWidgetDark
+                                  ? "border-white/10 bg-white/[0.035]"
+                                  : "border-slate-200 bg-white shadow-xs",
+                              ].join(" ")}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <span
+                                  style={{ backgroundColor: `${dept.color}22` }}
+                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base"
+                                >
+                                  {dept.emoji}
+                                </span>
+                                <div>
+                                  <p className="text-xs font-bold">{isFa ? dept.fa : dept.en}</p>
+                                  <p className="mt-0.5 text-[10.5px] opacity-65">
+                                    {isFa ? dept.descFa : dept.descEn}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="text-xs opacity-50">{isFa ? "←" : "→"}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex max-w-[88%] flex-col items-start gap-1">
+                            <span className="px-1 text-[10px] opacity-60">
+                              {t("تیم پشتیبانی PingDesk", "PingDesk Support")}
+                            </span>
+                            <div
+                              className={[
+                                "rounded-2xl rounded-es-sm border px-3.5 py-2.5 leading-relaxed",
+                                isWidgetDark
+                                  ? "border-white/8 bg-[#161C2C] text-slate-100"
+                                  : "border-slate-200 bg-white text-slate-800 shadow-xs",
+                              ].join(" ")}
+                            >
+                              {config.welcomeMessage}
+                              <p className="mt-1 text-end text-[9.5px] opacity-55">
+                                {t("۱۴:۰۵", "14:05")}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="ms-auto flex max-w-[86%] flex-col items-end gap-1">
+                            <span className="px-1 text-[10px] opacity-60">{t("شما", "You")}</span>
+                            <div
+                              style={{ backgroundColor: config.brandHex, color: headerFg }}
+                              className="rounded-2xl rounded-ee-sm px-3.5 py-2.5 leading-relaxed shadow-md"
+                            >
+                              {t(
+                                "سلام وقت بخیر، برای سفارش #4821 نیاز به فاکتور رسمی شرکتی دارم.",
+                                "Hi! Could I get an official company invoice for order #4821?",
+                              )}
+                              <p className="mt-1 text-end text-[9.5px] opacity-80">
+                                {t("۱۴:۰۶ ✓✓", "14:06 ✓✓")}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="mx-auto rounded-full border border-emerald-500/30 bg-emerald-500/12 px-3 py-1 text-center text-[10.5px] font-bold text-emerald-400">
+                            {t(
+                              "⇄ گفتگو به بخش «💳 امور مالی و فاکتور» ارجاع شد",
+                              "⇄ Connected to 💳 Billing & Invoices",
+                            )}
+                          </div>
+
+                          <div className="flex max-w-[88%] flex-col items-start gap-1">
+                            <span className="px-1 text-[10px] opacity-60">
+                              {t("سعید نادری • امور مالی", "Saeed • Billing")}
+                            </span>
+                            <div
+                              className={[
+                                "rounded-2xl rounded-es-sm border px-3.5 py-2.5 leading-relaxed",
+                                isWidgetDark
+                                  ? "border-white/8 bg-[#161C2C] text-slate-100"
+                                  : "border-slate-200 bg-white text-slate-800 shadow-xs",
+                              ].join(" ")}
+                            >
+                              {t(
+                                "سلام! فاکتور رسمی سفارش #4821 همین الان صادر و به ایمیل شما ارسال شد.",
+                                "Hi! Your official invoice for order #4821 has been generated and emailed.",
+                              )}
+                              <p className="mt-1 text-end text-[9.5px] opacity-55">
+                                {t("۱۴:۰۷", "14:07")}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+                            {(isFa
+                              ? ["📦 پیگیری سفارش", "💳 فاکتور رسمی", "🛠️ راهنمای فنی"]
+                              : ["📦 Track order", "💳 Billing help", "🛠️ Tech support"]
+                            ).map((chip) => (
+                              <span
+                                key={chip}
+                                style={{
+                                  borderColor: `${config.brandHex}66`,
+                                  backgroundColor: `${config.brandHex}18`,
+                                }}
+                                className="rounded-full border px-2.5 py-1 text-[10.5px] font-semibold"
+                              >
+                                {chip}
+                              </span>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {!config.enableDeptRouting ? (
                       <div
                         className={[
-                          "rounded-xl p-3",
+                          "shrink-0 border-t px-3 pt-2.5 pb-1.5",
                           isWidgetDark
-                            ? "bg-white/5 text-slate-200"
-                            : "bg-slate-100 text-slate-700",
+                            ? "border-white/10 bg-[#0D111A]"
+                            : "border-slate-200 bg-white",
                         ].join(" ")}
                       >
-                        {config.welcomeMessage}
-                      </div>
-                      <div className="flex items-center gap-2 border-t border-white/10 pt-3">
-                        {config.enableAttachments ? (
-                          <Paperclip className="h-4 w-4 opacity-60" />
-                        ) : null}
-                        <span className="flex-1 opacity-50">
-                          {t("پیام خود را بنویسید...", "Write a message...")}
-                        </span>
-                        <span
-                          className="flex h-8 w-8 items-center justify-center rounded-lg"
-                          style={{ backgroundColor: headerBg, color: headerFg }}
+                        <div
+                          className={[
+                            "flex items-center gap-2 rounded-2xl border px-3 py-1.5",
+                            isWidgetDark
+                              ? "border-white/12 bg-[#141926]"
+                              : "border-slate-300 bg-slate-50",
+                          ].join(" ")}
                         >
-                          <Send className="h-3.5 w-3.5" />
-                        </span>
+                          {config.enableAttachments ? (
+                            <Paperclip className="h-3.5 w-3.5 opacity-55" />
+                          ) : null}
+                          <span className="flex-1 text-xs opacity-55">
+                            {t("پیام خود را بنویسید...", "Write a message...")}
+                          </span>
+                          <span
+                            className="flex h-8 w-8 items-center justify-center rounded-xl shadow-sm"
+                            style={{ backgroundColor: config.brandHex, color: headerFg }}
+                          >
+                            <Send className="h-3.5 w-3.5 rtl:-scale-x-100" />
+                          </span>
+                        </div>
                       </div>
-                      {config.showBranding ? (
-                        <p className="text-center text-[10px] opacity-50">
-                          {t("قدرت‌گرفته از PingDesk", "Powered by PingDesk")}
-                        </p>
-                      ) : null}
-                    </div>
+                    ) : null}
+
+                    {config.showBranding ? (
+                      <p
+                        className={[
+                          "shrink-0 py-1.5 text-center text-[10px] opacity-55",
+                          isWidgetDark ? "bg-[#0D111A]" : "bg-white",
+                        ].join(" ")}
+                      >
+                        {t(
+                          "قدرت‌گرفته از PingDesk • ارتباط رمزنگاری‌شده",
+                          "Powered by PingDesk • Encrypted",
+                        )}
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
                 {renderLauncher()}

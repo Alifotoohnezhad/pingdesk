@@ -43,12 +43,12 @@ function getDefaultConfig(isFa: boolean): WidgetConfigDto {
     position: "end",
     offsetX: 20,
     offsetY: 20,
-    borderRadius: 22,
+    borderRadius: 24,
     headerTitle: isFa ? "پشتیبانی زنده PingDesk" : "PingDesk Live Support",
     welcomeMessage: isFa
-      ? "سلام 👋 بخش مورد نظرتون رو انتخاب کنید تا مستقیم به کارشناس متصل بشید."
-      : "Hi 👋 Pick a department below to connect directly with a specialist.",
-    enableDeptRouting: true,
+      ? "سلام 👋 هر سوالی درباره سفارش، فاکتور یا پشتیبانی فنی دارید همین‌جا بپرسید تا فوراً به کارشناس متصل شوید."
+      : "Hi 👋 Ask anything about orders, billing, or technical support and connect instantly with a specialist.",
+    enableDeptRouting: false,
     enableOfflineForm: true,
     enableAttachments: true,
     enableTeamAvatars: false,
@@ -650,47 +650,66 @@ export function WidgetApp({
   }
 
   const showDeptPicker = config.enableDeptRouting && !selectedDept && mode === "chat";
+  const headerGradient = `linear-gradient(135deg, ${headerBg} 0%, color-mix(in srgb, ${config.brandHex} 72%, #06b6d4) 100%)`;
+  const quickStarterChips = isFa
+    ? [
+        { emoji: "📦", label: "پیگیری وضعیت سفارش" },
+        { emoji: "💳", label: "درخواست فاکتور رسمی" },
+        { emoji: "🛠️", label: "راهنمای فنی و نصب" },
+      ]
+    : [
+        { emoji: "📦", label: "Track my order" },
+        { emoji: "💳", label: "Billing & invoice help" },
+        { emoji: "🛠️", label: "Technical & setup support" },
+      ];
 
   return (
     <div
       style={{ borderRadius: `${config.borderRadius}px` }}
       className={[
-        "flex h-dvh w-full flex-col overflow-hidden border",
+        "flex h-dvh w-full flex-col overflow-hidden border shadow-2xl",
         isDark
-          ? "border-[#202636] bg-[#11141C] text-[#F3F4F6]"
-          : "border-[#E2E8F0] bg-[#FFFFFF] text-[#0F172A]",
+          ? "border-white/12 bg-[#0D111A] text-[#F3F4F6]"
+          : "border-slate-200 bg-white text-[#0F172A]",
       ].join(" ")}
     >
-      {/* Dynamic Brand Header with Auto-Contrast */}
-      <header style={{ backgroundColor: headerBg, color: headerFg }} className="p-4">
-        <div className="flex items-center justify-between gap-2">
+      {/* Glassmorphic Brand Gradient Header with Auto-Contrast */}
+      <header
+        style={{ background: headerGradient, color: headerFg }}
+        className="relative shrink-0 overflow-hidden px-4 pt-4 pb-3.5"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-12 -start-10 h-40 w-40 rounded-full bg-white/20 blur-2xl"
+        />
+        <div className="relative flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            {selectedDept ? (
+            {selectedDept && config.enableDeptRouting ? (
               <button
                 type="button"
                 aria-label={t("بازگشت به دپارتمان‌ها", "Back to departments")}
                 onClick={() => setSelectedDeptId(null)}
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg bg-black/15 transition-colors hover:bg-black/25"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-black/15 transition-colors hover:bg-black/25"
               >
                 <ArrowRight className="h-4 w-4 ltr:rotate-180" />
               </button>
-            ) : null}
-            <div>
+            ) : (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/18 text-sm font-black shadow-sm backdrop-blur-sm">
+                P
+              </div>
+            )}
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-sm font-bold">{config.headerTitle}</h1>
+                <h1 className="truncate text-sm font-extrabold">{config.headerTitle}</h1>
                 {isDemoPreview ? (
-                  <span className="rounded-full bg-black/20 px-2 py-0.5 text-[10px] font-semibold">
-                    {t("پیش‌نمایش تعاملی", "Demo")}
+                  <span className="shrink-0 rounded-full bg-black/20 px-2 py-0.5 text-[10px] font-semibold">
+                    {t("پیش‌نمایش", "Demo")}
                   </span>
                 ) : null}
               </div>
               <p className="mt-0.5 flex items-center gap-1.5 text-[11px] opacity-90">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                <span>
-                  {selectedDept
-                    ? `${selectedDept.emoji} ${isFa ? selectedDept.nameFa : selectedDept.nameEn}`
-                    : t("پاسخ‌گویی آنلاین", "Online support")}
-                </span>
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_0_3px_rgba(52,211,153,0.3)]" />
+                <span>{t("آنلاین • آماده پاسخ‌گویی", "Online • Ready to help")}</span>
               </p>
             </div>
           </div>
@@ -699,16 +718,35 @@ export function WidgetApp({
             type="button"
             aria-label={t("بستن ویجت", "Close widget")}
             onClick={handleClose}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg bg-black/15 transition-colors hover:bg-black/25"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-black/15 transition-colors hover:bg-black/30"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <p className="mt-2 text-xs leading-relaxed opacity-90">{config.welcomeMessage}</p>
+
+        {/* Translucent Department + SLA Meta Pill Bar */}
+        <div className="relative mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-black/18 px-3 py-1.5 text-[11px] backdrop-blur-md">
+          <span className="truncate font-semibold">
+            {selectedDept
+              ? `${selectedDept.emoji} ${isFa ? selectedDept.nameFa : selectedDept.nameEn}`
+              : t("💬 پاسخ‌گویی مستقیم و ارجاع هوشمند", "💬 Instant chat & smart routing")}
+          </span>
+          <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium">
+            {t("⚡ زیر ۱ دقیقه", "⚡ < 1 min")}
+          </span>
+        </div>
       </header>
 
       {/* Body: Department Picker / Offline Form / Live Chat */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4">
+      <div
+        ref={scrollRef}
+        className={[
+          "flex-1 overflow-y-auto p-4",
+          isDark
+            ? "bg-[radial-gradient(280px_180px_at_50%_0%,rgba(99,102,241,0.08),transparent_70%),#0B0E16]"
+            : "bg-gradient-to-b from-slate-50 to-white",
+        ].join(" ")}
+      >
         {sessionExpired ? (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
@@ -723,9 +761,16 @@ export function WidgetApp({
 
         {showDeptPicker ? (
           <div className="space-y-2.5">
-            <p className="text-xs font-semibold opacity-75">
-              {t("بخش مورد نظر را انتخاب کنید:", "Choose a department:")}
-            </p>
+            <div
+              className={[
+                "rounded-2xl border px-3.5 py-2.5 text-xs leading-relaxed",
+                isDark
+                  ? "border-white/10 bg-white/[0.03] text-slate-300"
+                  : "border-slate-200 bg-slate-100/80 text-slate-700",
+              ].join(" ")}
+            >
+              {config.welcomeMessage}
+            </div>
             {departments.map((dept) => {
               const deptMsgCount = (messagesByDept[dept.id] ?? []).length;
               return (
@@ -734,31 +779,37 @@ export function WidgetApp({
                   type="button"
                   onClick={() => setSelectedDeptId(dept.id)}
                   className={[
-                    "flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3 text-start transition-all hover:scale-[1.01]",
+                    "group flex w-full cursor-pointer items-center gap-3 rounded-2xl border p-3 text-start transition-all hover:-translate-y-0.5",
                     isDark
-                      ? "border-[#202636] bg-[#171B26] hover:border-[#6366F1]"
-                      : "border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#4F46E5]",
+                      ? "border-white/10 bg-white/[0.035] hover:border-[#6366F1]/70 hover:bg-[#6366F1]/10"
+                      : "border-slate-200 bg-white shadow-xs hover:border-[#4F46E5] hover:bg-indigo-50/40",
                   ].join(" ")}
                 >
                   <span
-                    style={{ backgroundColor: `${dept.color}22` }}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base"
+                    style={{
+                      backgroundColor: `${dept.color}22`,
+                      borderColor: `${dept.color}44`,
+                    }}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-lg"
                   >
                     {dept.emoji}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold">{isFa ? dept.nameFa : dept.nameEn}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-extrabold">{isFa ? dept.nameFa : dept.nameEn}</p>
                       {deptMsgCount > 0 ? (
                         <span className="rounded-full bg-[#4F46E5]/20 px-2 py-0.5 text-[10px] font-semibold text-[#818CF8]">
                           {deptMsgCount}
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-0.5 text-[11px] opacity-70">
+                    <p className="mt-0.5 line-clamp-1 text-[11px] opacity-70">
                       {isFa ? dept.descFa : dept.descEn}
                     </p>
                   </div>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/5 text-xs opacity-60 transition-transform group-hover:opacity-100">
+                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                  </span>
                 </button>
               );
             })}
@@ -779,7 +830,7 @@ export function WidgetApp({
         ) : mode === "offline" ? (
           <div className="space-y-3">
             {offlineSubmitted ? (
-              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-center">
+              <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-center">
                 <CheckCircle2 className="mx-auto mb-2 h-6 w-6 text-emerald-400" />
                 <p className="text-xs font-bold">{t("پیام شما ثبت شد", "Message received")}</p>
                 <p className="mt-1 text-[11px] opacity-75">
@@ -794,7 +845,7 @@ export function WidgetApp({
                 {offlineError ? (
                   <p
                     role="alert"
-                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300"
+                    className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300"
                   >
                     {offlineError}
                   </p>
@@ -837,86 +888,132 @@ export function WidgetApp({
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-3">
             {messages.map((m) => (
               <div
                 key={m.id}
-                style={
-                  m.senderType === "VISITOR"
-                    ? { backgroundColor: config.brandHex, color: headerFg }
-                    : undefined
-                }
                 className={[
-                  "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed",
-                  m.senderType === "VISITOR"
-                    ? "ms-auto rounded-ee-sm"
-                    : isDark
-                      ? "me-auto rounded-es-sm border border-[#202636] bg-[#171B26]"
-                      : "me-auto rounded-es-sm border border-[#E2E8F0] bg-[#F1F5F9]",
+                  "flex flex-col gap-1",
+                  m.senderType === "VISITOR" ? "items-end" : "items-start",
                 ].join(" ")}
               >
-                <p className="whitespace-pre-wrap break-words">{m.content}</p>
-                {m.senderType === "VISITOR" ? (
-                  <div className="mt-1.5 flex items-center justify-end gap-2 text-[10px]">
-                    {m.status === "SENDING" ? (
-                      <span className="inline-flex items-center gap-1 opacity-80">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        {t("در حال ارسال...", "Sending...")}
-                      </span>
-                    ) : m.status === "SENT" ? (
-                      <span className="inline-flex items-center gap-1 opacity-80">
-                        <Check className="h-3 w-3" />
-                        {t("ارسال شد", "Sent")}
-                      </span>
-                    ) : (
-                      <div className="flex flex-col items-end gap-1 text-rose-200">
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <span className="inline-flex items-center gap-1 font-medium">
-                            <AlertCircle className="h-3 w-3" />
-                            {t("ارسال ناموفق", "Failed")}
-                          </span>
-                          {m.idempotencyKey ? (
-                            <button
-                              type="button"
-                              onClick={() => void handleRetry(m.idempotencyKey!)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-black/25 px-2 py-0.5 font-semibold hover:bg-black/40"
-                            >
-                              <RotateCcw className="h-2.5 w-2.5" />
-                              {t("تلاش مجدد", "Retry")}
-                            </button>
+                <span className="px-1.5 text-[10px] opacity-60">
+                  {m.senderType === "VISITOR"
+                    ? t("شما", "You")
+                    : t("تیم پشتیبانی PingDesk", "PingDesk Support")}
+                </span>
+                <div
+                  style={
+                    m.senderType === "VISITOR"
+                      ? { backgroundColor: config.brandHex, color: headerFg }
+                      : undefined
+                  }
+                  className={[
+                    "max-w-[86%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-xs",
+                    m.senderType === "VISITOR"
+                      ? "rounded-ee-sm shadow-md"
+                      : isDark
+                        ? "rounded-es-sm border border-white/8 bg-[#161C2C] text-slate-100"
+                        : "rounded-es-sm border border-slate-200 bg-slate-100 text-slate-900",
+                  ].join(" ")}
+                >
+                  <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  {m.senderType === "VISITOR" ? (
+                    <div className="mt-1.5 flex items-center justify-end gap-2 text-[10px]">
+                      {m.status === "SENDING" ? (
+                        <span className="inline-flex items-center gap-1 opacity-80">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          {t("در حال ارسال...", "Sending...")}
+                        </span>
+                      ) : m.status === "SENT" ? (
+                        <span className="inline-flex items-center gap-1 opacity-80">
+                          <Check className="h-3 w-3" />
+                          {t("ارسال شد", "Sent")}
+                        </span>
+                      ) : (
+                        <div className="flex flex-col items-end gap-1 text-rose-200">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            <span className="inline-flex items-center gap-1 font-medium">
+                              <AlertCircle className="h-3 w-3" />
+                              {t("ارسال ناموفق", "Failed")}
+                            </span>
+                            {m.idempotencyKey ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleRetry(m.idempotencyKey!)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-black/25 px-2 py-0.5 font-semibold hover:bg-black/40"
+                              >
+                                <RotateCcw className="h-2.5 w-2.5" />
+                                {t("تلاش مجدد", "Retry")}
+                              </button>
+                            ) : null}
+                          </div>
+                          {m.errorMessage ? (
+                            <span className="text-[10px] leading-snug opacity-90">
+                              {m.errorMessage}
+                            </span>
                           ) : null}
                         </div>
-                        {m.errorMessage ? (
-                          <span className="text-[10px] leading-snug opacity-90">
-                            {m.errorMessage}
-                          </span>
-                        ) : null}
-                      </div>
-                    )}
-                  </div>
-                ) : null}
+                      )}
+                    </div>
+                  ) : null}
+                </div>
               </div>
             ))}
+
+            {/* Quick Starter Chips on fresh Direct Chat */}
+            {messages.length <= 1 ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {quickStarterChips.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => setText(chip.label)}
+                    style={{
+                      borderColor: `${config.brandHex}66`,
+                      backgroundColor: `${config.brandHex}18`,
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all hover:opacity-90"
+                  >
+                    <span>{chip.emoji}</span>
+                    <span>{chip.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {config.enableOfflineForm && messages.length <= 1 ? (
+              <button
+                type="button"
+                onClick={() => setMode("offline")}
+                className="pt-1 text-start text-[11px] font-medium underline opacity-65 hover:opacity-100"
+              >
+                {t(
+                  "می‌خواهید پاسخ به ایمیلتان ارسال شود؟ ثبت پیام آفلاین",
+                  "Prefer an email reply? Leave an offline message",
+                )}
+              </button>
+            ) : null}
           </div>
         )}
       </div>
 
-      {/* Composer */}
+      {/* Floating Pill Composer with RTL-Flipped Send Arrow */}
       {!showDeptPicker && mode === "chat" ? (
         <div
           className={[
-            "border-t",
-            isDark ? "border-[#202636] bg-[#0D1017]" : "border-[#E2E8F0] bg-[#F8FAFC]",
+            "shrink-0 border-t px-3 pt-2.5 pb-2",
+            isDark ? "border-white/10 bg-[#0D111A]" : "border-slate-200 bg-white",
           ].join(" ")}
         >
           {showAttachmentNotice ? (
             <div
               role="status"
               className={[
-                "flex items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px]",
+                "mb-2 flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px]",
                 isDark
-                  ? "border-[#202636] bg-amber-500/10 text-amber-200"
-                  : "border-[#E2E8F0] bg-amber-50 text-amber-900",
+                  ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                  : "border-amber-300 bg-amber-50 text-amber-900",
               ].join(" ")}
             >
               <span>{attachmentDisabledNotice}</span>
@@ -930,7 +1027,15 @@ export function WidgetApp({
               </button>
             </div>
           ) : null}
-          <form onSubmit={handleSend} className="flex items-center gap-2 p-3">
+          <form
+            onSubmit={handleSend}
+            className={[
+              "flex items-center gap-1.5 rounded-2xl border px-2 py-1.5 transition-colors",
+              isDark
+                ? "border-white/12 bg-[#141926] focus-within:border-[#6366F1]"
+                : "border-slate-300 bg-slate-50 focus-within:border-[#4F46E5]",
+            ].join(" ")}
+          >
             {config.enableAttachments ? (
               <button
                 type="button"
@@ -938,7 +1043,7 @@ export function WidgetApp({
                 title={attachmentDisabledNotice}
                 aria-label={attachmentDisabledNotice}
                 onClick={() => setShowAttachmentNotice(true)}
-                className="flex h-9 w-9 shrink-0 cursor-not-allowed items-center justify-center rounded-xl opacity-45 hover:opacity-70"
+                className="flex h-8 w-8 shrink-0 cursor-not-allowed items-center justify-center rounded-xl opacity-45 hover:opacity-70"
               >
                 <Paperclip className="h-4 w-4" />
               </button>
@@ -948,23 +1053,28 @@ export function WidgetApp({
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={t("پیام خود را بنویسید...", "Type your message...")}
-              className="h-9 flex-1 rounded-xl border border-[#2E374D]/50 bg-transparent px-3 text-xs focus:outline-none"
+              className="h-8 flex-1 bg-transparent px-2 text-xs focus:outline-none"
             />
             <button
               type="submit"
               aria-label={t("ارسال", "Send")}
               style={{ backgroundColor: config.brandHex, color: headerFg }}
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl"
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl shadow-sm transition-transform hover:scale-105"
             >
-              <Send className="h-3.5 w-3.5" />
+              <Send className="h-3.5 w-3.5 rtl:-scale-x-100" />
             </button>
           </form>
         </div>
       ) : null}
 
       {config.showBranding ? (
-        <div className="border-t border-white/5 py-1.5 text-center font-mono text-[10px] opacity-55">
-          Powered by PingDesk
+        <div
+          className={[
+            "py-1.5 text-center text-[10px] opacity-55",
+            isDark ? "bg-[#0D111A]" : "bg-white",
+          ].join(" ")}
+        >
+          {t("قدرت‌گرفته از PingDesk • ارتباط رمزنگاری‌شده", "Powered by PingDesk • Encrypted")}
         </div>
       ) : null}
     </div>

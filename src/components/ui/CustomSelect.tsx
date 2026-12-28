@@ -57,14 +57,16 @@ export function CustomSelect<T extends string = string>({
 
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
+        setQuery("");
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setOpen(false);
+        setQuery("");
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         setActiveIndex((i) => Math.min(filtered.length - 1, i + 1));
@@ -78,11 +80,11 @@ export function CustomSelect<T extends string = string>({
         setQuery("");
       }
     };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKey);
     };
   }, [open, filtered, activeIndex, onChange]);
 

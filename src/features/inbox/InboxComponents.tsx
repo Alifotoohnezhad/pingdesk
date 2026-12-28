@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Check,
@@ -12,6 +13,7 @@ import {
   Laptop,
   Lock,
   Paperclip,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -23,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/components/providers/AppProviders";
+import { useDismissOnOutside } from "@/hooks/useClickOutside";
 import { Avatar, Badge } from "@/components/ui/DataDisplay";
 import { Button } from "@/components/ui/Button";
 import { CustomSelect } from "@/components/ui/CustomSelect";
@@ -511,10 +514,12 @@ export function MessageTimeline({
 export function MessageComposer({
   conversationId,
   macros,
+  manageMacrosHref,
   onSend,
 }: {
   readonly conversationId: string;
   readonly macros: readonly InboxMacro[];
+  readonly manageMacrosHref?: string;
   readonly onSend: (payload: {
     readonly content: string;
     readonly isInternalNote: boolean;
@@ -531,6 +536,9 @@ export function MessageComposer({
   const [queuedFiles, setQueuedFiles] = useState<readonly File[]>([]);
   const [slashOpen, setSlashOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const slashPopupRef = useRef<HTMLDivElement>(null);
+  const slashTriggerRef = useRef<HTMLButtonElement>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -557,6 +565,13 @@ export function MessageComposer({
       tabId,
     });
   };
+
+  useDismissOnOutside([slashPopupRef, slashTriggerRef, composerInputRef], slashOpen, () => {
+    setSlashOpen(false);
+    if (content.trim() === "/") {
+      updateDraft("", isInternalNote);
+    }
+  });
 
   const filteredMacros = useMemo(() => {
     if (!slashOpen) return [];
@@ -594,31 +609,57 @@ export function MessageComposer({
       ].join(" ")}
     >
       {/* / Slash Macro Popover */}
-      {slashOpen && filteredMacros.length > 0 ? (
+      {slashOpen ? (
         <div
+          ref={slashPopupRef}
           style={{ boxShadow: "var(--shadow-floating)" }}
-          className="absolute inset-x-3 inset-be-full z-30 mb-2 max-h-52 overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5"
+          className="absolute inset-x-3 inset-be-full z-30 mb-2 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
         >
-          <p className="px-2.5 py-1 text-[10px] font-semibold text-[var(--text-muted)]">
-            {t("پاسخ‌های آماده (Macros)", "Canned Macros")}
-          </p>
-          {filteredMacros.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => {
-                updateDraft(m.body, isInternalNote);
-                setSlashOpen(false);
-              }}
-              className="flex w-full cursor-pointer flex-col gap-0.5 rounded-xl px-2.5 py-2 text-start hover:bg-[var(--bg-subtle)]"
-            >
-              <span className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-                <span className="font-mono text-[var(--primary-soft-fg)]">/{m.shortcut}</span>
-                <span>{m.title}</span>
-              </span>
-              <span className="line-clamp-1 text-[11px] text-[var(--text-muted)]">{m.body}</span>
-            </button>
-          ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-subtle)]/80 px-3 py-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-secondary)]">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--primary-soft-fg)]" />
+              {t("پاسخ‌های آماده (Macros)", "Canned Macros")}
+            </span>
+            {manageMacrosHref ? (
+              <Link
+                href={manageMacrosHref}
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary-bg)] px-2.5 py-1 text-[11px] font-bold text-white shadow-sm transition-colors hover:bg-[var(--primary-hover)]"
+              >
+                <Plus className="h-3 w-3" />
+                {t("ساخت پاسخ آماده جدید", "Create New Macro")}
+              </Link>
+            ) : null}
+          </div>
+          <div className="max-h-52 overflow-y-auto p-1.5">
+            {filteredMacros.length === 0 ? (
+              <p className="px-2.5 py-3 text-center text-[11px] text-[var(--text-muted)]">
+                {t(
+                  "پاسخ آماده‌ای مطابق جستجو یافت نشد. از دکمه بالا پاسخ جدید بسازید.",
+                  "No matching canned response found. Create one using the button above.",
+                )}
+              </p>
+            ) : (
+              filteredMacros.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    updateDraft(m.body, isInternalNote);
+                    setSlashOpen(false);
+                  }}
+                  className="flex w-full cursor-pointer flex-col gap-0.5 rounded-xl px-2.5 py-2 text-start hover:bg-[var(--bg-subtle)]"
+                >
+                  <span className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                    <span className="font-mono text-[var(--primary-soft-fg)]">/{m.shortcut}</span>
+                    <span>{m.title}</span>
+                  </span>
+                  <span className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
+                    {m.body}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
         </div>
       ) : null}
 
@@ -653,8 +694,17 @@ export function MessageComposer({
         </div>
 
         <button
+          ref={slashTriggerRef}
           type="button"
-          onClick={() => updateDraft("/", isInternalNote)}
+          onClick={() => {
+            if (slashOpen) {
+              setSlashOpen(false);
+              if (content.trim() === "/") updateDraft("", isInternalNote);
+            } else {
+              updateDraft(content.startsWith("/") ? content : "/", isInternalNote);
+              setSlashOpen(true);
+            }
+          }}
           className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--primary-border)]"
         >
           <Sparkles className="h-3 w-3 text-[var(--primary-soft-fg)]" />
@@ -686,7 +736,7 @@ export function MessageComposer({
       ) : null}
 
       {/* Textarea + Send */}
-      <div className="flex items-end gap-2">
+      <div className="flex items-stretch gap-2">
         <input
           ref={fileInputRef}
           type="file"
@@ -705,11 +755,13 @@ export function MessageComposer({
           title={attachmentDisabledNotice}
           aria-label={attachmentDisabledNotice}
           onClick={() => undefined}
+          className="h-auto self-stretch px-3"
         >
           <Paperclip className="h-4 w-4" />
         </Button>
 
         <textarea
+          ref={composerInputRef}
           rows={2}
           value={content}
           onChange={(e) => updateDraft(e.target.value, isInternalNote)}
@@ -730,12 +782,31 @@ export function MessageComposer({
                   "Reply to the customer or type / for macros... (Enter to send)",
                 )
           }
-          className="max-h-36 min-h-[44px] flex-1 resize-none rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--primary-border)] focus:outline-none sm:text-sm"
+          className="max-h-36 min-h-[48px] flex-1 resize-none rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--primary-border)] focus:outline-none sm:text-sm"
         />
 
-        <Button variant="primary" onClick={submit} leftIcon={<Send className="h-3.5 w-3.5" />}>
-          {isInternalNote ? t("ثبت یادداشت", "Add Note") : t("ارسال", "Send")}
-        </Button>
+        <button
+          type="button"
+          onClick={submit}
+          aria-label={
+            isInternalNote
+              ? t("ثبت یادداشت داخلی", "Add Internal Note")
+              : t("ارسال پیام", "Send Message")
+          }
+          title={
+            isInternalNote
+              ? t("ثبت یادداشت داخلی", "Add Internal Note")
+              : t("ارسال پیام", "Send Message")
+          }
+          className={[
+            "flex w-12 shrink-0 cursor-pointer items-center justify-center self-stretch rounded-xl shadow-sm transition-transform hover:scale-[1.03] active:scale-95",
+            isInternalNote
+              ? "bg-amber-500 text-slate-950 hover:bg-amber-400"
+              : "bg-[var(--primary-bg)] text-white hover:bg-[var(--primary-hover)]",
+          ].join(" ")}
+        >
+          <Send className="h-4 w-4 rtl:-scale-x-100" />
+        </button>
       </div>
       <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
         <ShieldAlert className="h-3 w-3 shrink-0 text-[var(--warning-fg)]" />

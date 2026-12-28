@@ -29,9 +29,18 @@ describe("Database Schema & API Contract Reconciliation", () => {
   ];
 
   it("contains zero legacy mismatched DB column names across all API routes and server loaders", () => {
-    const forbiddenPatterns: ReadonlyArray<{ label: string; regex: RegExp }> = [
+    const forbiddenPatterns: ReadonlyArray<{
+      label: string;
+      regex: RegExp;
+      allowFiles?: readonly string[];
+    }> = [
       { label: "sites.is_active (canonical: status)", regex: /\bis_active\b/ },
-      { label: "workspaces.owner_user_id (canonical: created_by)", regex: /\bowner_user_id\b/ },
+      {
+        label: "workspaces.owner_user_id (canonical: created_by)",
+        regex: /\bowner_user_id\b/,
+        // public.macros legitimately defines canonical column `owner_user_id` in migration 0002
+        allowFiles: ["src/app/api/v1/macros/route.ts"],
+      },
       { label: "workspace_subscriptions.plan_code (canonical: plan_id)", regex: /\bplan_code\b/ },
       {
         label: "conversations.unread_count_agent (not in schema)",
@@ -49,8 +58,9 @@ describe("Database Schema & API Contract Reconciliation", () => {
 
     for (const filePath of serverFiles) {
       const content = fs.readFileSync(filePath, "utf8");
-      const rel = path.relative(process.cwd(), filePath);
+      const rel = path.relative(process.cwd(), filePath).replace(/\\/g, "/");
       for (const rule of forbiddenPatterns) {
+        if (rule.allowFiles?.includes(rel)) continue;
         if (rule.regex.test(content)) {
           violations.push(`${rel}: matched ${rule.label}`);
         }

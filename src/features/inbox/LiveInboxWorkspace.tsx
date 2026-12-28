@@ -1,11 +1,20 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, Info, Loader2, PanelLeftClose, RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  ArrowRight,
+  Info,
+  Loader2,
+  PanelLeftClose,
+  RefreshCw,
+} from "lucide-react";
 import { useApp } from "@/components/providers/AppProviders";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/DataDisplay";
 import { Drawer } from "@/components/ui/Overlays";
+import { useDismissOnOutside } from "@/hooks/useClickOutside";
 import {
   ConversationList,
   MessageComposer,
@@ -185,9 +194,25 @@ export function LiveInboxWorkspace({
   const { locale, t, pushToast } = useApp();
 
   const [agents, setAgents] = useState<readonly InboxAgent[]>([]);
+  const [departments, setDepartments] = useState<
+    readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly emoji: string;
+      readonly color: string;
+      readonly is_enabled: boolean;
+    }[]
+  >([]);
   const [macros, setMacros] = useState<readonly InboxMacro[]>([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [currentRole, setCurrentRole] = useState<string | null>(null);
+
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferDeptId, setTransferDeptId] = useState<string>("");
+  const [transferNote, setTransferNote] = useState("");
+  const [transferring, setTransferring] = useState(false);
+  const transferPopoverRef = useRef<HTMLDivElement>(null);
+  useDismissOnOutside(transferPopoverRef, transferOpen, () => setTransferOpen(false));
 
   const [conversations, setConversations] = useState<readonly InboxConversation[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -240,6 +265,22 @@ export function LiveInboxWorkspace({
         setMacros(json.data.macros);
         setCurrentUserId(json.data.currentUserId);
         setCurrentRole(json.data.currentRole);
+      }
+      const deptRes = await fetch(
+        `/api/v1/departments?workspaceId=${encodeURIComponent(workspaceId)}&siteId=${encodeURIComponent(siteId)}`,
+        { cache: "no-store" },
+      );
+      const deptJson = (await deptRes.json().catch(() => ({}))) as ApiEnvelope<
+        readonly {
+          readonly id: string;
+          readonly name: string;
+          readonly emoji: string;
+          readonly color: string;
+          readonly is_enabled: boolean;
+        }[]
+      >;
+      if (deptRes.ok && deptJson.success && Array.isArray(deptJson.data)) {
+        setDepartments(deptJson.data.filter((d) => d.is_enabled));
       }
     } catch {
       // Non-blocking: team metadata retries on manual refresh
@@ -645,6 +686,7 @@ export function LiveInboxWorkspace({
     status?: ConversationStatus;
     priority?: ConversationPriority;
     assignedAgentId?: string | null;
+    departmentId?: string;
   }) => {
     if (!activeConv || !workspaceId) return;
     const prevSnapshot = activeConv;
@@ -722,6 +764,10 @@ export function LiveInboxWorkspace({
 
       const confirmed = json.data;
       const confirmedAgent = agents.find((a) => a.id === confirmed.assignedAgentId) ?? null;
+      const confirmedDept =
+        payload.departmentId !== undefined
+          ? (departments.find((d) => d.id === payload.departmentId) ?? null)
+          : null;
       setConversations((prev) =>
         prev.map((c) =>
           c.id === prevSnapshot.id
@@ -732,6 +778,13 @@ export function LiveInboxWorkspace({
                 priority: confirmed.priority,
                 assignedAgentId: confirmed.assignedAgentId,
                 assignedAgentName: confirmedAgent?.name ?? null,
+                ...(confirmedDept
+                  ? {
+                      departmentId: confirmedDept.id,
+                      departmentName: confirmedDept.name,
+                      departmentEmoji: confirmedDept.emoji,
+                    }
+                  : {}),
                 tags: confirmed.tags,
               }
             : c,
@@ -747,6 +800,27 @@ export function LiveInboxWorkspace({
         title: t("خطای شبکه هنگام به‌روزرسانی گفتگو", "Network error updating conversation"),
         variant: "danger",
       });
+    }
+  };
+
+  const handleTransferDepartment = async () => {
+    if (!activeConv || !workspaceId || !transferDeptId) return;
+    setTransferring(true);
+    try {
+      const trimmedNote = transferNote.trim();
+      if (trimmedNote.length > 0) {
+        await handleSendMessage({
+          content: trimmedNote,
+          isInternalNote: true,
+          files: [],
+        });
+      }
+      await patchActiveConversation({ departmentId: transferDeptId });
+      setTransferOpen(false);
+      setTransferNote("");
+      setTransferDeptId("");
+    } finally {
+      setTransferring(false);
     }
   };
 
@@ -912,6 +986,88 @@ export function LiveInboxWorkspace({
               </div>
 
               <div className="flex items-center gap-2">
+                {departments.length > 1 && currentRole !== "VIEWER" ? (
+                  <div ref={transferPopoverRef} className="relative">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<ArrowLeftRight className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        setTransferOpen((prev) => !prev);
+                        const firstOther = departments.find(
+                          (d) => d.id !== activeConv.departmentId,
+                        );
+                        if (firstOther && !transferDeptId) setTransferDeptId(firstOther.id);
+                      }}
+                    >
+                      <span className="hidden sm:inline">
+                        {t("ارجاع به دپارتمان", "Transfer Dept")}
+                      </span>
+                    </Button>
+                    {transferOpen ? (
+                      <div className="absolute end-0 top-full z-40 mt-2 w-80 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-4 shadow-2xl">
+                        <p className="text-xs font-bold text-[var(--text-primary)]">
+                          {t("ارجاع گفتگو به دپارتمان تخصصی", "Transfer to Another Department")}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          {t(
+                            "مشتری بدون قطع گفتگو به بخش مقصد منتقل می‌شود و یادداشت زیر محرمانه می‌ماند.",
+                            "Customer stays connected seamlessly; optional handoff note stays private.",
+                          )}
+                        </p>
+                        <div className="mt-3 max-h-40 space-y-1.5 overflow-y-auto">
+                          {departments.map((d) => {
+                            const isCurrent = d.id === activeConv.departmentId;
+                            const selected = transferDeptId === d.id;
+                            return (
+                              <button
+                                key={d.id}
+                                type="button"
+                                disabled={isCurrent}
+                                onClick={() => setTransferDeptId(d.id)}
+                                className={[
+                                  "flex w-full items-center justify-between rounded-xl border px-3 py-2 text-start text-xs font-semibold transition-all",
+                                  isCurrent
+                                    ? "cursor-not-allowed border-[var(--border-default)] bg-[var(--bg-subtle)]/50 text-[var(--text-muted)] opacity-60"
+                                    : selected
+                                      ? "cursor-pointer border-[var(--primary-border)] bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]"
+                                      : "cursor-pointer border-[var(--border-default)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]",
+                                ].join(" ")}
+                              >
+                                <span>
+                                  {d.emoji} {d.name}
+                                </span>
+                                {isCurrent ? (
+                                  <span className="text-[10px]">{t("بخش فعلی", "Current")}</span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={transferNote}
+                          onChange={(e) => setTransferNote(e.target.value)}
+                          placeholder={t(
+                            "یادداشت داخلی برای کارشناس مقصد (اختیاری — مخفی از مشتری)...",
+                            "Private handoff note for receiving team (optional)...",
+                          )}
+                          className="mt-3 w-full resize-none rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2 text-xs focus:border-[var(--primary-border)] focus:outline-none"
+                        />
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={transferring}
+                          disabled={!transferDeptId}
+                          onClick={() => void handleTransferDepartment()}
+                          className="mt-3 w-full"
+                        >
+                          {t("تأیید و ارجاع گفتگو", "Confirm Department Transfer")}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="hidden sm:block">
                   <SLAIndicator minutesRemaining={activeConv.slaRemainingMinutes} />
                 </div>
@@ -966,6 +1122,7 @@ export function LiveInboxWorkspace({
               key={activeConv.id}
               conversationId={activeConv.id}
               macros={macros}
+              manageMacrosHref={`/w/${workspaceSlug}/s/${siteId}/macros`}
               onSend={(payload) => void handleSendMessage(payload)}
             />
           </>

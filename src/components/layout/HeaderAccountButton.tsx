@@ -22,17 +22,27 @@ function hasBrowserSupabaseAuthCookie(): boolean {
     .some((part) => part.trim().startsWith("sb-") && part.includes("auth-token"));
 }
 
+export interface FallbackHeaderProfile {
+  readonly fullName: string;
+  readonly avatarUrl?: string | null;
+  readonly status?: "online" | "away" | "offline";
+  readonly onOpenProfile: () => void;
+  readonly onSignOut: () => void;
+}
+
 /**
  * Renders a "ورود / Sign In" button for guests.
- * When authenticated, renders the user's circular Avatar (photo if available, otherwise
- * 1-letter or 2-letter first+last initial) linking to `/profile`, plus an inline Logout button
- * that revokes/clears session tokens and redirects to `/login`.
+ * When authenticated (or when `fallbackProfile` is supplied for an already-signed-in view such as
+ * the isolated Agent portal preview), renders the user's circular Avatar (photo if available,
+ * otherwise 1-letter or 2-letter first+last initial) plus an inline Logout button.
  * Makes zero network/DB calls for unauthenticated visitors.
  */
 export function HeaderAccountButton({
   variant = "primary",
+  fallbackProfile,
 }: {
   readonly variant?: "primary" | "ghost";
+  readonly fallbackProfile?: FallbackHeaderProfile;
 }) {
   const router = useRouter();
   const { dict, t, pushToast } = useApp();
@@ -136,6 +146,44 @@ export function HeaderAccountButton({
           title={dict.nav.logout}
           aria-label={dict.nav.logout}
           className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--danger-border)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-fg)] disabled:opacity-50"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">{dict.nav.logout}</span>
+        </button>
+      </div>
+    );
+  }
+
+  if (fallbackProfile) {
+    return (
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={fallbackProfile.onOpenProfile}
+          title={t(`پروفایل ${fallbackProfile.fullName}`, `${fallbackProfile.fullName}'s Profile`)}
+          aria-label={t(
+            `باز کردن صفحه پروفایل ${fallbackProfile.fullName}`,
+            `Open ${fallbackProfile.fullName}'s profile`,
+          )}
+          className="group inline-flex cursor-pointer items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] p-0.5 pe-2.5 transition-all hover:border-[var(--primary-border)] hover:ring-2 hover:ring-[var(--primary-soft-bg)]"
+        >
+          <Avatar
+            name={fallbackProfile.fullName}
+            src={fallbackProfile.avatarUrl ?? null}
+            size="sm"
+            status={fallbackProfile.status ?? "online"}
+          />
+          <span className="hidden max-w-[110px] truncate text-xs font-semibold text-[var(--text-primary)] sm:inline">
+            {fallbackProfile.fullName}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={fallbackProfile.onSignOut}
+          title={dict.nav.logout}
+          aria-label={dict.nav.logout}
+          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--danger-border)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-fg)]"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{dict.nav.logout}</span>

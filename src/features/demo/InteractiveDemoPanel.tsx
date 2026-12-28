@@ -2,8 +2,10 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  ArrowLeftRight,
   Bell,
   Check,
   CheckCheck,
@@ -25,7 +27,6 @@ import {
   Search,
   Send,
   Settings,
-  ShieldCheck,
   Sparkles,
   Sun,
   Trash2,
@@ -40,15 +41,26 @@ import { ColorPickerPro } from "@/components/ui/ColorPickerPro";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Avatar, Badge, Card } from "@/components/ui/DataDisplay";
 import { Input, SegmentedControl, Switch, Textarea } from "@/components/ui/FormControls";
+import { DemoAgentOverviewSection } from "@/features/demo/DemoAgentOverviewSection";
 import { DemoAnalyticsSection } from "@/features/demo/DemoAnalyticsSection";
-import { getAttachmentsTemporarilyUnavailableMessage } from "@/lib/security/attachment-messages";
+import { DemoMacrosView, type DemoMacroItem } from "@/features/demo/DemoMacrosView";
+import { DemoProfileView } from "@/features/demo/DemoProfileView";
+import { useDismissOnOutside } from "@/hooks/useClickOutside";
 import { getAutoContrastForeground, hexWithOpacityToRgba } from "@/lib/utils/color";
 import type { WidgetConfigDto } from "@/lib/validation/schemas";
 import type { ConversationPriority, ConversationStatus } from "@/types/domain";
 import { DEFAULT_WIDGET_CONFIG } from "@/types/database";
 
 type DemoTab =
-  "overview" | "inbox" | "studio" | "team" | "sites" | "notifications" | "settings" | "profile";
+  | "overview"
+  | "inbox"
+  | "macros"
+  | "studio"
+  | "team"
+  | "sites"
+  | "notifications"
+  | "settings"
+  | "profile";
 
 type DemoRole = "OWNER" | "ADMIN" | "SUPERVISOR" | "AGENT" | "VIEWER";
 
@@ -60,6 +72,7 @@ interface DemoMessage {
   readonly contentFa: string;
   readonly contentEn: string;
   readonly isInternalNote: boolean;
+  readonly isSystemEvent?: boolean;
   readonly timeFa: string;
   readonly timeEn: string;
 }
@@ -180,34 +193,78 @@ const DEMO_AGENTS: readonly {
   },
 ];
 
-const DEMO_MACROS = [
+const INITIAL_DEMO_MACROS: readonly DemoMacroItem[] = [
   {
+    id: "mac-1",
     shortcut: "/welcome",
     titleFa: "خوش‌آمدگویی سریع",
     titleEn: "Quick Welcome",
+    category: "greeting",
     bodyFa:
       "سلام وقت بخیر! ممنون که با پشتیبانی PingDesk تماس گرفتید. همین الان درخواست شما را بررسی می‌کنم.",
     bodyEn:
       "Hi there! Thanks for reaching out to PingDesk Support. I am looking into your request right now.",
+    scope: "SHARED",
+    ownerId: "ag-1",
+    usageCount: 48,
   },
   {
+    id: "mac-2",
     shortcut: "/install",
     titleFa: "راهنمای نصب اسکریپت",
     titleEn: "Script Install Guide",
+    category: "technical",
     bodyFa:
       "کافی است تگ script اختصاصی سایت را از بخش «وب‌سایت‌ها و دامنه‌ها» کپی کرده و پیش از </body> قرار دهید.",
     bodyEn:
       "Copy your dedicated async script snippet from Sites & Domains and place it right before </body>.",
+    scope: "SHARED",
+    ownerId: "ag-1",
+    usageCount: 31,
   },
   {
+    id: "mac-3",
     shortcut: "/invoice",
     titleFa: "ارسال فاکتور رسمی",
     titleEn: "Send Official Invoice",
+    category: "billing",
     bodyFa: "فاکتور رسمی شما صادر شد و نسخه PDF تا چند دقیقه دیگر به ایمیل ثبت‌شده ارسال می‌گردد.",
     bodyEn:
       "Your official invoice has been generated and the PDF will arrive in your inbox shortly.",
+    scope: "SHARED",
+    ownerId: "ag-1",
+    usageCount: 19,
   },
-] as const;
+  {
+    id: "mac-4",
+    shortcut: "/csp-check",
+    titleFa: "بررسی دامنه مجاز CSP",
+    titleEn: "Verify Allowed CSP Domain",
+    category: "technical",
+    bodyFa:
+      "لطفاً آدرس دقیق دامنه‌ای که ویجت را روی آن قرار داده‌اید ارسال کنید تا در لیست مجاز CSP frame-ancestors بررسی و فعال کنم.",
+    bodyEn:
+      "Please share the exact hostname where you embedded the widget so I can verify your CSP frame-ancestors allow-list.",
+    scope: "PERSONAL",
+    ownerId: "ag-4",
+    usageCount: 27,
+  },
+  {
+    id: "mac-5",
+    shortcut: "/followup",
+    titleFa: "پیگیری رضایت پس از حل مشکل",
+    titleEn: "Post-Resolution Follow-Up",
+    category: "general",
+    bodyFa:
+      "خوشحال شدم که مشکل برطرف شد! اگر سوال یا نکته دیگری داشتید همین‌جا پیام بگذارید تا بلافاصله راهنمایی کنم.",
+    bodyEn: "Glad we got that resolved! Feel free to reply here anytime if you need anything else.",
+    scope: "PERSONAL",
+    ownerId: "ag-4",
+    usageCount: 14,
+  },
+];
+
+const DEMO_AGENT_ID = "ag-4";
 
 const INITIAL_CONVERSATIONS: readonly DemoConversation[] = [
   {
@@ -287,13 +344,13 @@ const INITIAL_CONVERSATIONS: readonly DemoConversation[] = [
     departmentNameFa: "پشتیبانی فنی و باگ",
     departmentNameEn: "Technical Support & Bugs",
     departmentEmoji: "🛠️",
-    status: "PENDING",
-    priority: "NORMAL",
-    assignedAgentId: "ag-2",
+    status: "OPEN",
+    priority: "HIGH",
+    assignedAgentId: "ag-4",
     currentPage: "https://acme-tech.io/docs/nextjs",
     browser: "Firefox 134 • macOS",
     tags: ["nextjs", "csp"],
-    version: 2,
+    version: 3,
     messages: [
       {
         id: "m5",
@@ -309,17 +366,72 @@ const INITIAL_CONVERSATIONS: readonly DemoConversation[] = [
         timeEn: "13:40",
       },
       {
+        id: "m5b",
+        sender: "AGENT",
+        senderNameFa: "مریم حسینی",
+        senderNameEn: "Maryam Hosseini",
+        contentFa:
+          "یادداشت داخلی تیمی: دامنه اصلی ثبت شده ولی تیک زیردامنه‌ها (*.acme-tech.io) هنوز فعال نیست.",
+        contentEn:
+          "Private team note: Root domain is registered, but wildcard subdomains (*.acme-tech.io) are still disabled.",
+        isInternalNote: true,
+        timeFa: "۱۳:۴۱",
+        timeEn: "13:41",
+      },
+      {
         id: "m6",
         sender: "AGENT",
-        senderNameFa: "نیلوفر احمدی",
-        senderNameEn: "Niloofar Ahmadi",
+        senderNameFa: "مریم حسینی",
+        senderNameEn: "Maryam Hosseini",
         contentFa:
-          "کافی است در بخش «وب‌سایت‌ها و دامنه‌ها» دامنه acme-tech.io را ثبت کنید تا هدر frame-ancestors فوراً به‌روزرسانی شود.",
+          "کافی است مالک سایت در بخش «وب‌سایت‌ها و دامنه‌ها» تیک زیردامنه‌ها (*.acme-tech.io) را فعال کند تا هدر frame-ancestors فوراً به‌روزرسانی شود.",
         contentEn:
-          "Simply add acme-tech.io under Sites & Domains and the dynamic frame-ancestors CSP header updates immediately.",
+          "Ask the site owner to enable wildcard subdomains (*.acme-tech.io) under Sites & Domains so the dynamic frame-ancestors header updates immediately.",
         isInternalNote: false,
         timeFa: "۱۳:۴۲",
         timeEn: "13:42",
+      },
+    ],
+  },
+  {
+    id: "conv-4",
+    visitorNameFa: "کیانوش رحیمی",
+    visitorNameEn: "Kianoush Rahimi",
+    visitorEmail: "kianoush@store-plus.ir",
+    departmentNameFa: "پشتیبانی فنی و باگ",
+    departmentNameEn: "Technical Support & Bugs",
+    departmentEmoji: "🛠️",
+    status: "PENDING",
+    priority: "NORMAL",
+    assignedAgentId: "ag-4",
+    currentPage: "https://store-plus.ir/checkout",
+    browser: "Chrome 132 • Windows 11",
+    tags: ["wordpress", "launcher"],
+    version: 2,
+    messages: [
+      {
+        id: "m9",
+        sender: "VISITOR",
+        senderNameFa: "کیانوش رحیمی",
+        senderNameEn: "Kianoush Rahimi",
+        contentFa: "سلام، چطور می‌تونم با دکمه منوی سایتم مستقیم پنجره چت رو باز کنم؟",
+        contentEn: "Hi, how can I programmatically open the chat widget from our header button?",
+        isInternalNote: false,
+        timeFa: "۱۳:۱۵",
+        timeEn: "13:15",
+      },
+      {
+        id: "m10",
+        sender: "AGENT",
+        senderNameFa: "مریم حسینی",
+        senderNameEn: "Maryam Hosseini",
+        contentFa:
+          "سلام کیانوش جان 👋 کافی است روی کلیک دکمه، دستور window.PingDesk.open() را صدا بزنید.",
+        contentEn:
+          "Hi Kianoush 👋 Simply call window.PingDesk.open() inside your button click handler.",
+        isInternalNote: false,
+        timeFa: "۱۳:۱۶",
+        timeEn: "13:16",
       },
     ],
   },
@@ -507,9 +619,12 @@ function getPriorityLabel(priority: ConversationPriority, isFa: boolean): string
  * Zero database calls, zero Supabase Auth sessions/tokens, zero mutations to real tenant data.
  */
 export function InteractiveDemoPanel() {
+  const router = useRouter();
   const { locale, theme, toggleLocale, toggleTheme, t, pushToast } = useApp();
   const isFa = locale === "fa";
 
+  const [demoRoleView, setDemoRoleView] = useState<"OWNER" | "AGENT">("OWNER");
+  const [agentAvailability, setAgentAvailability] = useState<"online" | "busy" | "away">("online");
   const [activeTab, setActiveTab] = useState<DemoTab>("overview");
   const [conversations, setConversations] =
     useState<readonly DemoConversation[]>(INITIAL_CONVERSATIONS);
@@ -517,7 +632,9 @@ export function InteractiveDemoPanel() {
   const [statusFilter, setStatusFilter] = useState<"ALL" | ConversationStatus>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [composerText, setComposerText] = useState("");
+  const [slashDismissed, setSlashDismissed] = useState(false);
   const [isInternalNote, setIsInternalNote] = useState(false);
+  const [macros, setMacros] = useState<readonly DemoMacroItem[]>(INITIAL_DEMO_MACROS);
 
   // Studio state (local sandbox only)
   const [widgetConfig, setWidgetConfig] = useState<WidgetConfigDto>(DEFAULT_WIDGET_CONFIG);
@@ -559,16 +676,30 @@ export function InteractiveDemoPanel() {
     useState<readonly DemoNotification[]>(INITIAL_NOTIFICATIONS);
   const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
-    "appearance" | "profile" | "notifications" | "security"
+    "appearance" | "notifications" | "workflow"
   >("appearance");
   const [demoProfileName, setDemoProfileName] = useState("آرش کاظمی");
   const [demoProfileNameEdited, setDemoProfileNameEdited] = useState(false);
+  const [demoProfileJobTitle, setDemoProfileJobTitle] = useState("");
+  const [demoProfileBio, setDemoProfileBio] = useState("");
   const [demoAvatarDataUrl, setDemoAvatarDataUrl] = useState<string | null>(null);
   const [inAppPref, setInAppPref] = useState(true);
   const [emailPref, setEmailPref] = useState(true);
   const [slaAlertPref, setSlaAlertPref] = useState(true);
   const [mentionPref, setMentionPref] = useState(true);
+  const [soundAlertPref, setSoundAlertPref] = useState(true);
+  const [sendOnEnter, setSendOnEnter] = useState(true);
+  const [slashMacrosEnabled, setSlashMacrosEnabled] = useState(true);
+  const [typingIndicatorPref, setTypingIndicatorPref] = useState(true);
+  const [autoAdvanceResolvedPref, setAutoAdvanceResolvedPref] = useState(false);
   const notifPopoverRef = useRef<HTMLDivElement>(null);
+  const slashPopupRef = useRef<HTMLDivElement>(null);
+  const slashTriggerRef = useRef<HTMLButtonElement>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  const transferPopoverRef = useRef<HTMLDivElement>(null);
+  const [transferPopoverOpen, setTransferPopoverOpen] = useState(false);
+  const [transferTargetDeptId, setTransferTargetDeptId] = useState("dept-billing");
+  const [transferHandoffNote, setTransferHandoffNote] = useState("");
 
   const replyTimerRef = useRef<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
@@ -579,23 +710,8 @@ export function InteractiveDemoPanel() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!notifPopoverOpen) return;
-    const handleClickOutside = (event: MouseEvent) => {
-      if (notifPopoverRef.current && !notifPopoverRef.current.contains(event.target as Node)) {
-        setNotifPopoverOpen(false);
-      }
-    };
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setNotifPopoverOpen(false);
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    document.addEventListener("keydown", handleEsc);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-      document.removeEventListener("keydown", handleEsc);
-    };
-  }, [notifPopoverOpen]);
+  useDismissOnOutside(notifPopoverRef, notifPopoverOpen, () => setNotifPopoverOpen(false));
+  useDismissOnOutside(transferPopoverRef, transferPopoverOpen, () => setTransferPopoverOpen(false));
 
   const displayedHeaderTitle = widgetHeaderEdited
     ? widgetConfig.headerTitle
@@ -603,13 +719,23 @@ export function InteractiveDemoPanel() {
   const displayedWelcomeMessage = widgetWelcomeEdited
     ? widgetConfig.welcomeMessage
     : t(
-        "سلام 👋 بخش مورد نظرتون رو انتخاب کنید تا مستقیم به کارشناس متصل بشید.",
-        "Hi 👋 Pick a department below to connect directly with a specialist.",
+        "سلام 👋 هر سوالی درباره سفارش، فاکتور یا پشتیبانی فنی دارید همین‌جا بپرسید تا فوراً به کارشناس متصل شوید.",
+        "Hi 👋 Ask anything about orders, billing, or technical support and connect instantly with a specialist.",
       );
+
+  const isAgentView = demoRoleView === "AGENT";
+
+  const scopedConversations = useMemo(
+    () =>
+      isAgentView
+        ? conversations.filter((c) => c.assignedAgentId === DEMO_AGENT_ID)
+        : conversations,
+    [conversations, isAgentView],
+  );
 
   const filteredConversations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return conversations.filter((c) => {
+    return scopedConversations.filter((c) => {
       if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -621,10 +747,10 @@ export function InteractiveDemoPanel() {
         )
       );
     });
-  }, [conversations, statusFilter, searchQuery]);
+  }, [scopedConversations, statusFilter, searchQuery]);
 
   const activeConv =
-    conversations.find((c) => c.id === selectedConvId) ?? filteredConversations[0] ?? null;
+    scopedConversations.find((c) => c.id === selectedConvId) ?? filteredConversations[0] ?? null;
 
   useEffect(() => {
     const el = chatScrollRef.current;
@@ -632,15 +758,34 @@ export function InteractiveDemoPanel() {
   }, [activeConv?.id, activeConv?.messages.length]);
 
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
-  const openCount = conversations.filter((c) => c.status === "OPEN").length;
-  const pendingCount = conversations.filter((c) => c.status === "PENDING").length;
-  const resolvedCount = conversations.filter((c) => c.status === "RESOLVED").length;
+  const openCount = scopedConversations.filter((c) => c.status === "OPEN").length;
+  const pendingCount = scopedConversations.filter((c) => c.status === "PENDING").length;
+  const resolvedCount = scopedConversations.filter((c) => c.status === "RESOLVED").length;
+  const hiddenByRlsCount = Math.max(0, conversations.length - scopedConversations.length);
   const displayedProfileName = demoProfileNameEdited
     ? demoProfileName
-    : isFa
-      ? "آرش کاظمی"
-      : "Arash Kazemi";
+    : isAgentView
+      ? isFa
+        ? "مریم حسینی"
+        : "Maryam Hosseini"
+      : isFa
+        ? "آرش کاظمی"
+        : "Arash Kazemi";
   const fmtNum = (n: number) => (isFa ? n.toLocaleString("fa-IR") : n.toLocaleString("en-US"));
+
+  const handleSwitchDemoRole = (nextRole: "OWNER" | "AGENT") => {
+    setDemoRoleView(nextRole);
+    if (nextRole === "AGENT") {
+      if (
+        !["overview", "inbox", "macros", "settings", "notifications", "profile"].includes(activeTab)
+      ) {
+        setActiveTab("overview");
+      }
+      setSelectedConvId("conv-2");
+    } else {
+      setSelectedConvId("conv-1");
+    }
+  };
 
   const handleResetDemo = () => {
     setConversations(INITIAL_CONVERSATIONS);
@@ -658,6 +803,7 @@ export function InteractiveDemoPanel() {
     ]);
     setDepartments(INITIAL_DEPARTMENTS);
     setSites(INITIAL_SITES);
+    setMacros(INITIAL_DEMO_MACROS);
     setNotifications(INITIAL_NOTIFICATIONS);
     setPendingInvites([]);
     setDeptError(null);
@@ -722,6 +868,91 @@ export function InteractiveDemoPanel() {
         );
       }, 750);
     }
+  };
+
+  const handleTransferDemoDepartment = () => {
+    if (!activeConv) return;
+    const targetDept = departments.find((d) => d.id === transferTargetDeptId);
+    if (!targetDept) return;
+
+    const deptAgentMap: Record<string, { id: string; fa: string; en: string }> = {
+      "dept-sales": { id: "ag-1", fa: "آرش کاظمی", en: "Arash Kazemi" },
+      "dept-tech": { id: "ag-4", fa: "مریم حسینی", en: "Maryam Hosseini" },
+      "dept-billing": { id: "ag-2", fa: "سارا رضایی", en: "Sara Rezaei" },
+      "dept-general": { id: "ag-3", fa: "نیما فرهادی", en: "Nima Farhadi" },
+    };
+    const nextAgent = deptAgentMap[targetDept.id] ?? {
+      id: activeConv.assignedAgentId,
+      fa: "سارا رضایی",
+      en: "Sara Rezaei",
+    };
+
+    const newMessages: DemoMessage[] = [];
+    const trimmedNote = transferHandoffNote.trim();
+    if (trimmedNote.length > 0) {
+      newMessages.push({
+        id: `m-note-${Date.now()}`,
+        sender: "AGENT",
+        senderNameFa: displayedProfileName,
+        senderNameEn: displayedProfileName,
+        contentFa: trimmedNote,
+        contentEn: trimmedNote,
+        isInternalNote: true,
+        timeFa: "الان",
+        timeEn: "Just now",
+      });
+    }
+    newMessages.push({
+      id: `m-sys-${Date.now() + 1}`,
+      sender: "AGENT",
+      senderNameFa: displayedProfileName,
+      senderNameEn: displayedProfileName,
+      contentFa: `⇄ گفتگو توسط ${displayedProfileName} به بخش «${targetDept.emoji} ${targetDept.nameFa}» (${nextAgent.fa}) ارجاع شد`,
+      contentEn: `⇄ Transferred by ${displayedProfileName} to "${targetDept.emoji} ${targetDept.nameEn}" (${nextAgent.en})`,
+      isInternalNote: false,
+      isSystemEvent: true,
+      timeFa: "الان",
+      timeEn: "Just now",
+    });
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === activeConv.id
+          ? {
+              ...c,
+              departmentNameFa: targetDept.nameFa,
+              departmentNameEn: targetDept.nameEn,
+              departmentEmoji: targetDept.emoji,
+              assignedAgentId: isAgentView ? c.assignedAgentId : nextAgent.id,
+              version: c.version + 1,
+              messages: [...c.messages, ...newMessages],
+            }
+          : c,
+      ),
+    );
+    setNotifications((prev) => [
+      {
+        id: `n-tr-${Date.now()}`,
+        titleFa: `ارجاع گفتگو به ${targetDept.emoji} ${targetDept.nameFa}`,
+        titleEn: `Chat transferred to ${targetDept.emoji} ${targetDept.nameEn}`,
+        bodyFa: `${activeConv.visitorNameFa} با یادداشت داخلی به بخش ${targetDept.nameFa} منتقل شد.`,
+        bodyEn: `${activeConv.visitorNameEn} transferred to ${targetDept.nameEn} with handoff context.`,
+        timeFa: "الان",
+        timeEn: "Just now",
+        read: false,
+        targetTab: "inbox",
+      },
+      ...prev,
+    ]);
+    setTransferPopoverOpen(false);
+    setTransferHandoffNote("");
+    pushToast({
+      title: t(
+        `گفتگو به بخش «${targetDept.emoji} ${targetDept.nameFa}» ارجاع شد`,
+        `Transferred to "${targetDept.emoji} ${targetDept.nameEn}"`,
+      ),
+      variant: "success",
+    });
   };
 
   const updateConversationField = (
@@ -945,29 +1176,58 @@ export function InteractiveDemoPanel() {
     readonly label: string;
     readonly icon: typeof LayoutDashboard;
     readonly badge?: number;
-  }[] = [
-    { id: "overview", label: t("نمای کلی و آمار", "Overview & Analytics"), icon: LayoutDashboard },
-    { id: "inbox", label: t("صندوق گفتگوی زنده", "Live Inbox"), icon: Inbox, badge: openCount },
-    { id: "studio", label: t("استودیو ویجت", "Widget Studio"), icon: Palette },
-    { id: "team", label: t("تیم و دپارتمان‌ها", "Team & Departments"), icon: Users },
-    { id: "sites", label: t("وب‌سایت‌ها و دامنه‌ها", "Sites & Domains"), icon: Globe },
-    { id: "settings", label: t("تنظیمات و امنیت", "Settings & Security"), icon: Settings },
-  ];
+  }[] = isAgentView
+    ? [
+        {
+          id: "overview",
+          label: t("نمای کلی و آمار من", "My Overview & Stats"),
+          icon: LayoutDashboard,
+        },
+        {
+          id: "inbox",
+          label: t("صندوق گفتگوی من", "My Assigned Inbox"),
+          icon: Inbox,
+          badge: openCount + pendingCount,
+        },
+        { id: "settings", label: t("تنظیمات شخصی", "Personal Settings"), icon: Settings },
+      ]
+    : [
+        {
+          id: "overview",
+          label: t("نمای کلی و آمار", "Overview & Analytics"),
+          icon: LayoutDashboard,
+        },
+        { id: "inbox", label: t("صندوق گفتگوی زنده", "Live Inbox"), icon: Inbox, badge: openCount },
+        { id: "studio", label: t("استودیو ویجت", "Widget Studio"), icon: Palette },
+        { id: "team", label: t("تیم و دپارتمان‌ها", "Team & Departments"), icon: Users },
+        { id: "sites", label: t("وب‌سایت‌ها و دامنه‌ها", "Sites & Domains"), icon: Globe },
+        { id: "settings", label: t("تنظیمات و امنیت", "Settings & Security"), icon: Settings },
+      ];
 
   const topOpenConv =
-    conversations.find((c) => c.status === "OPEN") ??
-    conversations.find((c) => c.status === "PENDING") ??
+    scopedConversations.find((c) => c.status === "OPEN") ??
+    scopedConversations.find((c) => c.status === "PENDING") ??
     null;
   const topOpenLastMsg = topOpenConv?.messages[topOpenConv.messages.length - 1] ?? null;
 
   const studioHeaderBg = hexWithOpacityToRgba(widgetConfig.brandHex, widgetConfig.opacity);
   const studioHeaderFg = getAutoContrastForeground(widgetConfig.brandHex);
   const isWidgetDark = widgetConfig.widgetTheme === "dark";
-  const slashOpen = composerText.startsWith("/");
+  const slashOpen = slashMacrosEnabled && composerText.startsWith("/") && !slashDismissed;
+  useDismissOnOutside([slashPopupRef, slashTriggerRef, composerInputRef], slashOpen, () => {
+    setSlashDismissed(true);
+    if (composerText.trim() === "/") {
+      setComposerText("");
+    }
+  });
+  const scopedMacros = useMemo(
+    () => macros.filter((m) => m.scope === "SHARED" || !isAgentView || m.ownerId === DEMO_AGENT_ID),
+    [macros, isAgentView],
+  );
   const filteredMacros = slashOpen
-    ? DEMO_MACROS.filter(
+    ? scopedMacros.filter(
         (m) =>
-          m.shortcut.includes(composerText.slice(1).toLowerCase()) ||
+          m.shortcut.toLowerCase().includes(composerText.slice(1).toLowerCase()) ||
           m.titleFa.includes(composerText.slice(1)) ||
           m.titleEn.toLowerCase().includes(composerText.slice(1).toLowerCase()),
       )
@@ -1053,71 +1313,190 @@ export function InteractiveDemoPanel() {
   return (
     <div className="flex min-h-dvh bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]">
       {/* Desktop Sidebar (Sticky, full viewport height, zero scroll) */}
-      <aside className="sticky inset-bs-0 hidden h-dvh w-64 shrink-0 flex-col overflow-hidden border-e border-[var(--border-default)] bg-[var(--bg-sidebar)] lg:flex">
-        <div className="flex h-16 shrink-0 items-center justify-between border-b border-[var(--border-default)] px-4">
-          <Link href="/" className="flex items-center gap-2">
-            <PingDeskLogo size={30} showWordmark />
-          </Link>
-          <Badge tone="primary">{t("مالک", "OWNER")}</Badge>
-        </div>
-
-        <div className="shrink-0 border-b border-[var(--border-default)] px-3 py-2.5">
-          <div className="rounded-xl border border-[var(--primary-soft-border)] bg-[var(--primary-soft-bg)] px-3 py-2">
-            <p className="text-[11px] font-bold text-[var(--primary-soft-fg)]">
-              {t("فضای کاری دموی زنده", "Live Demo Workspace")}
-            </p>
-            <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
-              {t("ایزوله در مرورگر • بدون اتصال دیتابیس", "Isolated in browser • Zero DB access")}
-            </p>
+      <aside className="sticky inset-bs-0 hidden h-dvh w-64 shrink-0 flex-col justify-between overflow-hidden border-e border-[var(--border-default)] bg-[var(--bg-sidebar)] lg:flex">
+        <div>
+          <div className="flex h-16 shrink-0 items-center justify-between border-b border-[var(--border-default)] px-4">
+            <Link href="/" className="flex items-center gap-2">
+              <PingDeskLogo size={30} showWordmark />
+            </Link>
+            <Badge tone={isAgentView ? "success" : "primary"}>
+              {isAgentView ? t("پشتیبان", "AGENT") : t("مالک", "OWNER")}
+            </Badge>
           </div>
-        </div>
 
-        <nav
-          className="flex-1 space-y-1 overflow-hidden p-3"
-          aria-label={t("منوی پنل دمو", "Demo sidebar")}
-        >
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
+          {/* Interactive Role Switcher (OWNER <-> Site Support AGENT) */}
+          <div className="shrink-0 space-y-2 border-b border-[var(--border-default)] px-3 py-2.5">
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5">
+              <p className="mb-1 px-1 text-[10px] font-semibold text-[var(--text-muted)]">
+                {t("تغییر نمای نقش پنل", "Switch Panel Role View")}
+              </p>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchDemoRole("OWNER")}
+                  className={[
+                    "cursor-pointer rounded-lg py-1.5 text-[11px] font-bold transition-all",
+                    !isAgentView
+                      ? "bg-[var(--primary-bg)] text-white shadow-xs"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                  ].join(" ")}
+                >
+                  {t("مالک", "OWNER")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchDemoRole("AGENT")}
+                  className={[
+                    "cursor-pointer rounded-lg py-1.5 text-[11px] font-bold transition-all",
+                    isAgentView
+                      ? "bg-emerald-600 text-white shadow-xs"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                  ].join(" ")}
+                >
+                  {t("پشتیبان", "AGENT")}
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={[
+                "rounded-xl border px-3 py-2",
+                isAgentView
+                  ? "border-[var(--success-border)] bg-[var(--success-bg)]"
+                  : "border-[var(--primary-soft-border)] bg-[var(--primary-soft-bg)]",
+              ].join(" ")}
+            >
+              <p
                 className={[
-                  "flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition-all",
-                  active
-                    ? "bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)] ring-1 ring-[var(--primary-soft-border)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
+                  "text-[11px] font-bold",
+                  isAgentView ? "text-[var(--success-fg)]" : "text-[var(--primary-soft-fg)]",
                 ].join(" ")}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
-                </span>
-                {item.badge && item.badge > 0 ? (
-                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--primary-bg)] px-1.5 text-[10px] font-bold text-white tabular-nums">
-                    {fmtNum(item.badge)}
+                {isAgentView
+                  ? t("سایت: فروشگاه اصلی PingDesk", "Site: PingDesk Flagship Store")
+                  : t("فضای کاری دموی زنده", "Live Demo Workspace")}
+              </p>
+              <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                {isAgentView
+                  ? t("دپارتمان فنی • پنل مستقل پشتیبان", "Tech Dept • Isolated Agent Portal")
+                  : t(
+                      "ایزوله در مرورگر • بدون اتصال دیتابیس",
+                      "Isolated in browser • Zero DB access",
+                    )}
+              </p>
+            </div>
+          </div>
+
+          <nav
+            className="space-y-1 overflow-hidden p-3"
+            aria-label={t("منوی پنل دمو", "Demo sidebar")}
+          >
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={[
+                    "flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition-all",
+                    active
+                      ? "bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)] ring-1 ring-[var(--primary-soft-border)]"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
+                  ].join(" ")}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4" />
+                    <span>{item.label}</span>
                   </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
+                  {item.badge && item.badge > 0 ? (
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--primary-bg)] px-1.5 text-[10px] font-bold text-white tabular-nums">
+                      {fmtNum(item.badge)}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Compact RBAC Isolation Pill */}
+        <div className="shrink-0 p-3">
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+            {isAgentView ? (
+              <>
+                <strong className="text-[var(--text-primary)]">
+                  {t("ایزوله‌سازی AGENT فعال:", "AGENT Isolation Active:")}
+                </strong>{" "}
+                {t(
+                  "استودیو ویجت، تیم، سایت‌ها و CSP مخفی و در سرور مسدود هستند.",
+                  "Widget Studio, Team, Sites & CSP are hidden and server-blocked.",
+                )}
+              </>
+            ) : (
+              <>
+                <strong className="text-[var(--text-primary)]">
+                  {t("حالت مالک (OWNER):", "OWNER Mode:")}
+                </strong>{" "}
+                {t(
+                  "دسترسی کامل مدیریتی؛ برای مشاهده پنل مستقل پشتیبان، دکمه بالا را بزنید.",
+                  "Full admin view; click AGENT above to inspect the isolated support desk.",
+                )}
+              </>
+            )}
+          </div>
+        </div>
       </aside>
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
         <header className="sticky inset-bs-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/90 px-4 backdrop-blur-md sm:px-6">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link href="/" className="lg:hidden">
               <PingDeskLogo size={28} />
             </Link>
-            <Badge tone="info" dot>
+            <Badge tone={isAgentView ? "success" : "info"} dot>
               <Sparkles className="h-3 w-3" />
-              {t("دموی زنده پنل (بدون اتصال به دیتابیس)", "Live Panel Demo (Sandboxed)")}
+              {isAgentView
+                ? t(
+                    "پنل مستقل پشتیبان • فروشگاه اصلی PingDesk",
+                    "Isolated Agent Desk • Flagship Store",
+                  )
+                : t("دموی زنده پنل (بدون اتصال به دیتابیس)", "Live Panel Demo (Sandboxed)")}
             </Badge>
+
+            {isAgentView ? (
+              <div
+                role="group"
+                aria-label={t("وضعیت حضور پشتیبان", "Agent availability status")}
+                className="hidden items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-0.5 text-[11px] md:inline-flex"
+              >
+                {(
+                  [
+                    { id: "online", label: t("آنلاین", "Online"), dot: "bg-emerald-400" },
+                    { id: "busy", label: t("مشغول", "Busy"), dot: "bg-amber-400" },
+                    { id: "away", label: t("استراحت", "Away"), dot: "bg-slate-400" },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setAgentAvailability(st.id)}
+                    className={[
+                      "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold transition-all",
+                      agentAvailability === st.id
+                        ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                    ].join(" ")}
+                  >
+                    <span className={`h-2 w-2 rounded-full ${st.dot}`} />
+                    <span>{st.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2">
@@ -1184,7 +1563,14 @@ export function InteractiveDemoPanel() {
                           setNotifications((prev) =>
                             prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)),
                           );
-                          setActiveTab(n.targetTab);
+                          setActiveTab(
+                            isAgentView &&
+                              !["overview", "inbox", "settings", "notifications"].includes(
+                                n.targetTab,
+                              )
+                              ? "overview"
+                              : n.targetTab,
+                          );
                           setNotifPopoverOpen(false);
                         }}
                         className="flex w-full cursor-pointer items-start gap-2.5 px-4 py-3 text-start transition-colors hover:bg-[var(--bg-subtle)]"
@@ -1225,37 +1611,87 @@ export function InteractiveDemoPanel() {
               ) : null}
             </div>
 
-            <HeaderAccountButton variant="primary" />
+            <HeaderAccountButton
+              variant="primary"
+              {...(isAgentView
+                ? {
+                    fallbackProfile: {
+                      fullName: displayedProfileName,
+                      avatarUrl: demoAvatarDataUrl,
+                      status:
+                        agentAvailability === "online"
+                          ? "online"
+                          : agentAvailability === "busy"
+                            ? "away"
+                            : "offline",
+                      onOpenProfile: () => setActiveTab("profile"),
+                      onSignOut: () => {
+                        pushToast({
+                          title: t("از پنل پشتیبان خارج شدید", "Signed out of support agent desk"),
+                          variant: "info",
+                        });
+                        router.push("/login");
+                      },
+                    },
+                  }
+                : {})}
+            />
           </div>
         </header>
 
         {/* Active View Content */}
         <main className="flex-1 overflow-y-auto p-4 pb-24 sm:p-6 lg:pb-8">
-          {/* 1. UNIFIED OVERVIEW & SLA ANALYTICS COMMAND CENTER */}
+          {/* 1. UNIFIED OVERVIEW & SLA ANALYTICS COMMAND CENTER (OWNER vs AGENT) */}
           {activeTab === "overview" ? (
-            <DemoAnalyticsSection
-              totalLiveConversations={conversations.length}
-              openLiveConversations={openCount}
-              pendingLiveConversations={pendingCount}
-              resolvedLiveConversations={resolvedCount}
-              topOpenChat={
-                topOpenConv && topOpenLastMsg
-                  ? {
-                      id: topOpenConv.id,
-                      visitorNameFa: topOpenConv.visitorNameFa,
-                      visitorNameEn: topOpenConv.visitorNameEn,
-                      previewFa: topOpenLastMsg.contentFa,
-                      previewEn: topOpenLastMsg.contentEn,
-                      departmentEmoji: topOpenConv.departmentEmoji,
-                    }
-                  : null
-              }
-              onNavigateTab={(target) => setActiveTab(target)}
-              onOpenConversation={(convId) => {
-                setSelectedConvId(convId);
-                setActiveTab("inbox");
-              }}
-            />
+            isAgentView ? (
+              <DemoAgentOverviewSection
+                assignedLiveTotal={scopedConversations.length}
+                assignedLiveOpen={openCount}
+                assignedLivePending={pendingCount}
+                assignedLiveResolved={resolvedCount}
+                topUrgentChat={
+                  topOpenConv && topOpenLastMsg
+                    ? {
+                        id: topOpenConv.id,
+                        visitorNameFa: topOpenConv.visitorNameFa,
+                        visitorNameEn: topOpenConv.visitorNameEn,
+                        previewFa: topOpenLastMsg.contentFa,
+                        previewEn: topOpenLastMsg.contentEn,
+                        departmentEmoji: topOpenConv.departmentEmoji,
+                      }
+                    : null
+                }
+                onNavigateInbox={() => setActiveTab("inbox")}
+                onOpenConversation={(convId) => {
+                  setSelectedConvId(convId);
+                  setActiveTab("inbox");
+                }}
+              />
+            ) : (
+              <DemoAnalyticsSection
+                totalLiveConversations={conversations.length}
+                openLiveConversations={openCount}
+                pendingLiveConversations={pendingCount}
+                resolvedLiveConversations={resolvedCount}
+                topOpenChat={
+                  topOpenConv && topOpenLastMsg
+                    ? {
+                        id: topOpenConv.id,
+                        visitorNameFa: topOpenConv.visitorNameFa,
+                        visitorNameEn: topOpenConv.visitorNameEn,
+                        previewFa: topOpenLastMsg.contentFa,
+                        previewEn: topOpenLastMsg.contentEn,
+                        departmentEmoji: topOpenConv.departmentEmoji,
+                      }
+                    : null
+                }
+                onNavigateTab={(target) => setActiveTab(target)}
+                onOpenConversation={(convId) => {
+                  setSelectedConvId(convId);
+                  setActiveTab("inbox");
+                }}
+              />
+            )
           ) : null}
 
           {/* 2. LIVE INBOX (3-PANEL) */}
@@ -1331,6 +1767,15 @@ export function InteractiveDemoPanel() {
                       </button>
                     );
                   })}
+                  {isAgentView && hiddenByRlsCount > 0 ? (
+                    <div className="bg-[var(--bg-subtle)]/70 p-3 text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      <Lock className="mx-auto mb-1 h-3.5 w-3.5 text-[var(--success-fg)]" />
+                      {t(
+                        `${fmtNum(hiddenByRlsCount)} گفتگوی دیگر این سایت به کارشناسان دیگر محول شده‌اند و طبق RLS مخفی هستند.`,
+                        `${hiddenByRlsCount} other site conversations are assigned elsewhere and hidden by RLS.`,
+                      )}
+                    </div>
+                  ) : null}
                 </div>
               </Card>
 
@@ -1356,44 +1801,126 @@ export function InteractiveDemoPanel() {
                           </p>
                         </div>
                       </div>
-                      <Badge tone={activeConv.priority === "HIGH" ? "danger" : "neutral"}>
-                        {getPriorityLabel(activeConv.priority, isFa)}
-                      </Badge>
+                      <div className="flex items-center gap-2">
+                        <div ref={transferPopoverRef} className="relative">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            leftIcon={<ArrowLeftRight className="h-3.5 w-3.5" />}
+                            onClick={() => setTransferPopoverOpen((prev) => !prev)}
+                          >
+                            {t("ارجاع به دپارتمان", "Transfer Dept")}
+                          </Button>
+                          {transferPopoverOpen ? (
+                            <div className="absolute end-0 top-full z-40 mt-2 w-80 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-4 shadow-2xl">
+                              <p className="text-xs font-bold text-[var(--text-primary)]">
+                                {t(
+                                  "ارجاع هوشمند به دپارتمان تخصصی (Warm Handoff)",
+                                  "Transfer to Specialist Department",
+                                )}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                                {t(
+                                  "مشتری بدون قطع گفتگو به کارشناس بخش مقصد متصل می‌شود و یادداشت زیر مخفی می‌ماند.",
+                                  "Customer stays connected seamlessly while your handoff note stays private.",
+                                )}
+                              </p>
+                              <div className="mt-3 space-y-1.5">
+                                {departments
+                                  .filter((d) => d.enabled)
+                                  .map((d) => {
+                                    const selected = transferTargetDeptId === d.id;
+                                    return (
+                                      <button
+                                        key={d.id}
+                                        type="button"
+                                        onClick={() => setTransferTargetDeptId(d.id)}
+                                        className={[
+                                          "flex w-full cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-start text-xs font-semibold transition-all",
+                                          selected
+                                            ? "border-[var(--primary-border)] bg-[var(--primary-soft-bg)] text-[var(--primary-soft-fg)]"
+                                            : "border-[var(--border-default)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]",
+                                        ].join(" ")}
+                                      >
+                                        <span>
+                                          {d.emoji} {isFa ? d.nameFa : d.nameEn}
+                                        </span>
+                                        <span className="text-[10px] text-emerald-400">
+                                          ● {t("آنلاین", "Online")}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                              </div>
+                              <textarea
+                                rows={2}
+                                value={transferHandoffNote}
+                                onChange={(e) => setTransferHandoffNote(e.target.value)}
+                                placeholder={t(
+                                  "یادداشت محرمانه برای کارشناس مقصد (مثلاً: سوال درباره فاکتور رسمی است)...",
+                                  "Private handoff note (e.g. customer needs an official invoice)...",
+                                )}
+                                className="mt-3 w-full resize-none rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2 text-xs focus:border-[var(--primary-border)] focus:outline-none"
+                              />
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={handleTransferDemoDepartment}
+                                className="mt-3 w-full"
+                              >
+                                {t("تأیید و ارجاع فوری گفتگو", "Confirm Department Transfer")}
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+                        <Badge tone={activeConv.priority === "HIGH" ? "danger" : "neutral"}>
+                          {getPriorityLabel(activeConv.priority, isFa)}
+                        </Badge>
+                      </div>
                     </div>
 
                     <div
                       ref={chatScrollRef}
                       className="flex flex-1 flex-col gap-3 overflow-y-auto p-4"
                     >
-                      {activeConv.messages.map((m) => (
-                        <div
-                          key={m.id}
-                          className={[
-                            "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed",
-                            m.isInternalNote
-                              ? "ms-auto border border-amber-500/40 bg-amber-500/12 text-amber-100"
-                              : m.sender === "AGENT"
-                                ? "ms-auto rounded-ee-sm bg-[var(--primary-bg)] text-white"
-                                : "me-auto rounded-es-sm border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)]",
-                          ].join(" ")}
-                        >
-                          {m.isInternalNote ? (
-                            <p className="mb-1 flex items-center gap-1 text-[10px] font-bold text-amber-300">
-                              <Lock className="h-3 w-3" />
-                              {t("یادداشت داخلی تیمی (مخفی از مشتری)", "Private Internal Note")}
-                            </p>
-                          ) : null}
-                          <p className="whitespace-pre-wrap break-words">
+                      {activeConv.messages.map((m) =>
+                        m.isSystemEvent ? (
+                          <div
+                            key={m.id}
+                            className="mx-auto rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-center text-[11px] font-bold text-emerald-400"
+                          >
                             {isFa ? m.contentFa : m.contentEn}
-                          </p>
-                          <p className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
-                            <span>{isFa ? m.timeFa : m.timeEn}</span>
-                            {m.sender === "AGENT" && !m.isInternalNote ? (
-                              <CheckCheck className="h-3 w-3" />
+                          </div>
+                        ) : (
+                          <div
+                            key={m.id}
+                            className={[
+                              "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed",
+                              m.isInternalNote
+                                ? "ms-auto border border-amber-500/40 bg-amber-500/12 text-amber-100"
+                                : m.sender === "AGENT"
+                                  ? "ms-auto rounded-ee-sm bg-[var(--primary-bg)] text-white"
+                                  : "me-auto rounded-es-sm border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)]",
+                            ].join(" ")}
+                          >
+                            {m.isInternalNote ? (
+                              <p className="mb-1 flex items-center gap-1 text-[10px] font-bold text-amber-300">
+                                <Lock className="h-3 w-3" />
+                                {t("یادداشت داخلی تیمی (مخفی از مشتری)", "Private Internal Note")}
+                              </p>
                             ) : null}
-                          </p>
-                        </div>
-                      ))}
+                            <p className="whitespace-pre-wrap break-words">
+                              {isFa ? m.contentFa : m.contentEn}
+                            </p>
+                            <p className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
+                              <span>{isFa ? m.timeFa : m.timeEn}</span>
+                              {m.sender === "AGENT" && !m.isInternalNote ? (
+                                <CheckCheck className="h-3 w-3" />
+                              ) : null}
+                            </p>
+                          </div>
+                        ),
+                      )}
                     </div>
 
                     {/* Unified Composer with Customer Reply vs Internal Note & / Macros */}
@@ -1406,26 +1933,67 @@ export function InteractiveDemoPanel() {
                           : "border-[var(--border-default)] bg-[var(--bg-surface)]",
                       ].join(" ")}
                     >
-                      {slashOpen && filteredMacros.length > 0 ? (
-                        <div className="absolute inset-x-3 bottom-full z-20 mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-xl">
-                          {filteredMacros.map((macro) => (
+                      {slashOpen ? (
+                        <div
+                          ref={slashPopupRef}
+                          className="absolute inset-x-3 bottom-full z-20 mb-2 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-2xl"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-subtle)]/80 px-3 py-2">
+                            <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-secondary)]">
+                              <Sparkles className="h-3.5 w-3.5 text-[var(--primary-soft-fg)]" />
+                              {t("پاسخ‌های آماده", "Canned Responses")}
+                            </span>
                             <button
-                              key={macro.shortcut}
                               type="button"
-                              onClick={() => setComposerText(isFa ? macro.bodyFa : macro.bodyEn)}
-                              className="flex w-full cursor-pointer flex-col rounded-lg px-2.5 py-2 text-start hover:bg-[var(--bg-subtle)]"
+                              onClick={() => {
+                                setComposerText("");
+                                setActiveTab("macros");
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[var(--primary-bg)] px-2.5 py-1 text-[11px] font-bold text-white shadow-sm transition-colors hover:bg-[var(--primary-hover)]"
                             >
-                              <span className="text-xs font-bold">
-                                <span className="font-mono text-[var(--primary-soft-fg)]">
-                                  {macro.shortcut}
-                                </span>{" "}
-                                {isFa ? macro.titleFa : macro.titleEn}
-                              </span>
-                              <span className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
-                                {isFa ? macro.bodyFa : macro.bodyEn}
-                              </span>
+                              <Plus className="h-3 w-3" />
+                              {t("ساخت پاسخ آماده جدید", "Create New Macro")}
                             </button>
-                          ))}
+                          </div>
+
+                          <div className="max-h-60 overflow-y-auto p-1.5">
+                            {filteredMacros.length === 0 ? (
+                              <p className="px-2.5 py-3 text-center text-[11px] text-[var(--text-muted)]">
+                                {t(
+                                  "پاسخ آماده‌ای با این عبارت پیدا نشد. از دکمه بالا پاسخ جدید بسازید.",
+                                  "No matching macro found. Click the button above to create one.",
+                                )}
+                              </p>
+                            ) : (
+                              filteredMacros.map((macro) => (
+                                <button
+                                  key={macro.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerText(isFa ? macro.bodyFa : macro.bodyEn);
+                                    setMacros((prev) =>
+                                      prev.map((m) =>
+                                        m.id === macro.id
+                                          ? { ...m, usageCount: m.usageCount + 1 }
+                                          : m,
+                                      ),
+                                    );
+                                  }}
+                                  className="flex w-full cursor-pointer flex-col rounded-xl px-2.5 py-2 text-start hover:bg-[var(--bg-subtle)]"
+                                >
+                                  <span className="text-xs font-bold">
+                                    <span className="font-mono text-[var(--primary-soft-fg)]">
+                                      {macro.shortcut}
+                                    </span>{" "}
+                                    {isFa ? macro.titleFa : macro.titleEn}
+                                  </span>
+                                  <span className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
+                                    {isFa ? macro.bodyFa : macro.bodyEn}
+                                  </span>
+                                </button>
+                              ))
+                            )}
+                          </div>
                         </div>
                       ) : null}
 
@@ -1459,22 +2027,42 @@ export function InteractiveDemoPanel() {
                         </div>
 
                         <button
+                          ref={slashTriggerRef}
                           type="button"
-                          onClick={() => setComposerText("/")}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]"
+                          onClick={() => {
+                            if (slashOpen) {
+                              setSlashDismissed(true);
+                              if (composerText.trim() === "/") setComposerText("");
+                            } else {
+                              setSlashDismissed(false);
+                              setComposerText(composerText.startsWith("/") ? composerText : "/");
+                            }
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--primary-border)]"
                         >
                           <Sparkles className="h-3 w-3 text-[var(--primary-soft-fg)]" />
                           {t("/ پاسخ آماده", "/ Macros")}
                         </button>
                       </div>
 
-                      <div className="flex items-end gap-2">
+                      <div className="flex items-stretch gap-2">
                         <textarea
+                          ref={composerInputRef}
                           rows={2}
                           value={composerText}
-                          onChange={(e) => setComposerText(e.target.value)}
+                          onChange={(e) => {
+                            setComposerText(e.target.value);
+                            setSlashDismissed(false);
+                          }}
                           onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.shiftKey) {
+                            if (sendOnEnter && e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              handleSendInboxMessage(e);
+                            } else if (
+                              !sendOnEnter &&
+                              e.key === "Enter" &&
+                              (e.ctrlKey || e.metaKey)
+                            ) {
                               e.preventDefault();
                               handleSendInboxMessage(e);
                             }
@@ -1490,15 +2078,29 @@ export function InteractiveDemoPanel() {
                                   "Reply to customer or type / for macros...",
                                 )
                           }
-                          className="min-h-[44px] flex-1 resize-none rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2 text-xs focus:border-[var(--primary-border)] focus:outline-none"
+                          className="min-h-[48px] flex-1 resize-none rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2.5 text-xs focus:border-[var(--primary-border)] focus:outline-none"
                         />
-                        <Button
+                        <button
                           type="submit"
-                          variant="primary"
-                          leftIcon={<Send className="h-3.5 w-3.5" />}
+                          aria-label={
+                            isInternalNote
+                              ? t("ثبت یادداشت داخلی", "Add Internal Note")
+                              : t("ارسال پیام", "Send Message")
+                          }
+                          title={
+                            isInternalNote
+                              ? t("ثبت یادداشت داخلی", "Add Internal Note")
+                              : t("ارسال پیام", "Send Message")
+                          }
+                          className={[
+                            "flex w-12 shrink-0 cursor-pointer items-center justify-center self-stretch rounded-xl shadow-sm transition-transform hover:scale-[1.03] active:scale-95",
+                            isInternalNote
+                              ? "bg-amber-500 text-slate-950 hover:bg-amber-400"
+                              : "bg-[var(--primary-bg)] text-white hover:bg-[var(--primary-hover)]",
+                          ].join(" ")}
                         >
-                          {isInternalNote ? t("ثبت یادداشت", "Add Note") : t("ارسال", "Send")}
-                        </Button>
+                          <Send className="h-4 w-4 rtl:-scale-x-100" />
+                        </button>
                       </div>
                     </form>
                   </>
@@ -1544,17 +2146,38 @@ export function InteractiveDemoPanel() {
                             { value: "URGENT", label: getPriorityLabel("URGENT", isFa) },
                           ]}
                         />
-                        <CustomSelect
-                          label={t("پشتیبان مسئول", "Assigned Agent")}
-                          value={activeConv.assignedAgentId}
-                          onChange={(v) =>
-                            updateConversationField(activeConv.id, { assignedAgentId: v })
-                          }
-                          options={DEMO_AGENTS.map((a) => ({
-                            value: a.id,
-                            label: isFa ? a.nameFa : a.nameEn,
-                          }))}
-                        />
+                        {isAgentView ? (
+                          <div className="space-y-1.5">
+                            <p className="text-xs font-medium text-[var(--text-secondary)]">
+                              {t("پشتیبان مسئول", "Assigned Agent")}
+                            </p>
+                            <div className="flex items-center justify-between rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/70 px-3 py-2 text-xs text-[var(--text-muted)]">
+                              <span>{displayedProfileName}</span>
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--warning-fg)]">
+                                <Lock className="h-3 w-3" />
+                                {t("قفل در نقش AGENT", "Locked")}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-[var(--text-muted)]">
+                              {t(
+                                "تغییر پشتیبان مسئول فقط توسط سرپرست، مدیر یا مالک مجاز است.",
+                                "Reassignment is restricted to Supervisor, Admin, or Owner roles.",
+                              )}
+                            </p>
+                          </div>
+                        ) : (
+                          <CustomSelect
+                            label={t("پشتیبان مسئول", "Assigned Agent")}
+                            value={activeConv.assignedAgentId}
+                            onChange={(v) =>
+                              updateConversationField(activeConv.id, { assignedAgentId: v })
+                            }
+                            options={DEMO_AGENTS.map((a) => ({
+                              value: a.id,
+                              label: isFa ? a.nameFa : a.nameEn,
+                            }))}
+                          />
+                        )}
                       </div>
                     </div>
 
@@ -1594,286 +2217,525 @@ export function InteractiveDemoPanel() {
             </div>
           ) : null}
 
+          {/* 2B. CANNED RESPONSES / MACROS MANAGER (Opened from Inbox / Popup) */}
+          {activeTab === "macros" ? (
+            <DemoMacrosView
+              isAgentView={isAgentView}
+              currentAgentId={isAgentView ? DEMO_AGENT_ID : "ag-1"}
+              macros={macros}
+              onBackToInbox={() => setActiveTab("inbox")}
+              onCreateMacro={(newMacro) =>
+                setMacros((prev) => [
+                  { ...newMacro, id: `mac-${Date.now()}`, usageCount: 0 },
+                  ...prev,
+                ])
+              }
+              onUpdateMacro={(id, patch) =>
+                setMacros((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)))
+              }
+              onDeleteMacro={(id) => setMacros((prev) => prev.filter((m) => m.id !== id))}
+              onUseInInbox={(macro) => {
+                setComposerText(isFa ? macro.bodyFa : macro.bodyEn);
+                setMacros((prev) =>
+                  prev.map((m) => (m.id === macro.id ? { ...m, usageCount: m.usageCount + 1 } : m)),
+                );
+                setActiveTab("inbox");
+                pushToast({
+                  title: t(
+                    `پاسخ آماده ${macro.shortcut} در کادر ارسال گفتگو قرار گرفت`,
+                    `Inserted ${macro.shortcut} into Inbox composer`,
+                  ),
+                  variant: "info",
+                });
+              }}
+            />
+          ) : null}
+
           {/* 3. WIDGET STUDIO */}
           {activeTab === "studio" ? (
-            <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-12">
-              <div className="space-y-5 lg:col-span-7">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-xl font-extrabold">
-                      {t("استودیو رنگ، ماژول و نسخه‌بندی ویجت", "Pro Widget Color & Module Studio")}
-                    </h1>
-                    <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      {t(
-                        "هر ۵ مدل دکمه لانچر (حبابی، مربع، کپسولی، کارت و تب)، رنگ‌ها و نسخه‌ها را زنده امتحان کنید.",
-                        "Test all 5 launcher styles (bubble, squircle, pill, card, tab), colors, and version rollbacks live.",
-                      )}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={<Save className="h-3.5 w-3.5" />}
-                      onClick={() =>
-                        pushToast({
-                          title: t("پیش‌نویس ویجت ذخیره شد", "Widget draft saved"),
-                          variant: "info",
-                        })
-                      }
-                    >
-                      {t("ذخیره پیش‌نویس", "Save Draft")}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      leftIcon={<Sparkles className="h-3.5 w-3.5" />}
-                      onClick={handlePublishStudio}
-                    >
-                      {t(
-                        `انتشار نسخه ${fmtNum((widgetVersions[0]?.version ?? 0) + 1)}`,
-                        `Publish v${(widgetVersions[0]?.version ?? 0) + 1}`,
-                      )}
-                    </Button>
-                  </div>
+            <div className="mx-auto max-w-6xl space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-xl font-extrabold">
+                    {t("استودیو رنگ، ماژول و نسخه‌بندی ویجت", "Pro Widget Color & Module Studio")}
+                  </h1>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    {t(
+                      "هر ۵ مدل دکمه لانچر (حبابی، مربع، کپسولی، کارت و تب)، رنگ‌ها و نسخه‌ها را زنده امتحان کنید.",
+                      "Test all 5 launcher styles (bubble, squircle, pill, card, tab), colors, and version rollbacks live.",
+                    )}
+                  </p>
                 </div>
-
-                <Card elevated className="space-y-5 p-5">
-                  <ColorPickerPro
-                    hex={widgetConfig.brandHex}
-                    opacity={widgetConfig.opacity}
-                    onChangeHex={(brandHex) => setWidgetConfig((prev) => ({ ...prev, brandHex }))}
-                    onChangeOpacity={(opacity) => setWidgetConfig((prev) => ({ ...prev, opacity }))}
-                  />
-
-                  <div className="grid gap-4 border-t border-[var(--border-default)] pt-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[var(--text-secondary)]">
-                        {t("تم ویجت", "Widget Theme")}
-                      </p>
-                      <SegmentedControl
-                        value={widgetConfig.widgetTheme}
-                        onChange={(v) =>
-                          setWidgetConfig((prev) => ({
-                            ...prev,
-                            widgetTheme: v as "dark" | "light",
-                          }))
-                        }
-                        options={[
-                          { value: "dark", label: t("تیره", "Dark") },
-                          { value: "light", label: t("روشن", "Light") },
-                        ]}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[var(--text-secondary)]">
-                        {t("مدل دکمه لانچر", "Launcher Style")}
-                      </p>
-                      <CustomSelect
-                        value={widgetConfig.launcherStyle}
-                        onChange={(v) =>
-                          setWidgetConfig((prev) => ({
-                            ...prev,
-                            launcherStyle: v as WidgetConfigDto["launcherStyle"],
-                          }))
-                        }
-                        options={[
-                          { value: "bubble", label: t("حبابی دایره‌ای (Bubble)", "Bubble Circle") },
-                          { value: "squircle", label: t("مربع گوشه‌گرد (Squircle)", "Squircle") },
-                          { value: "pill", label: t("کپسولی متنی (Pill)", "Pill Button") },
-                          { value: "card", label: t("کارت دعوت گفتگو (Card)", "Floating Card") },
-                          { value: "tab", label: t("تب چسبان پایین (Tab)", "Docked Bottom Tab") },
-                        ]}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Input
-                      label={t("عنوان هدر ویجت", "Header Title")}
-                      value={displayedHeaderTitle}
-                      onChange={(e) => {
-                        setWidgetHeaderEdited(true);
-                        setWidgetConfig((prev) => ({ ...prev, headerTitle: e.target.value }));
-                      }}
-                    />
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                        {t(
-                          `گردی گوشه‌ها (${fmtNum(widgetConfig.borderRadius)} پیکسل)`,
-                          `Border Radius (${widgetConfig.borderRadius}px)`,
-                        )}
-                      </label>
-                      <input
-                        type="range"
-                        min={8}
-                        max={28}
-                        value={widgetConfig.borderRadius}
-                        onChange={(e) =>
-                          setWidgetConfig((prev) => ({
-                            ...prev,
-                            borderRadius: Number(e.target.value),
-                          }))
-                        }
-                        className="mt-2 w-full accent-[#6366F1]"
-                      />
-                    </div>
-                  </div>
-
-                  <Textarea
-                    label={t("پیام خوش‌آمدگویی", "Welcome Message")}
-                    rows={2}
-                    value={displayedWelcomeMessage}
-                    onChange={(e) => {
-                      setWidgetWelcomeEdited(true);
-                      setWidgetConfig((prev) => ({ ...prev, welcomeMessage: e.target.value }));
-                    }}
-                  />
-
-                  <div className="grid gap-3 border-t border-[var(--border-default)] pt-4 sm:grid-cols-2">
-                    <Switch
-                      checked={widgetConfig.enableDeptRouting}
-                      onChange={(v) =>
-                        setWidgetConfig((prev) => ({ ...prev, enableDeptRouting: v }))
-                      }
-                      label={t("مسیریابی دپارتمان‌ها", "Department Routing")}
-                    />
-                    <Switch
-                      checked={widgetConfig.enableOfflineForm}
-                      onChange={(v) =>
-                        setWidgetConfig((prev) => ({ ...prev, enableOfflineForm: v }))
-                      }
-                      label={t("فرم پیام آفلاین", "Offline Form")}
-                    />
-                    <Switch
-                      checked={widgetConfig.showBranding}
-                      onChange={(v) => setWidgetConfig((prev) => ({ ...prev, showBranding: v }))}
-                      label={t("نمایش برند PingDesk", "Show PingDesk Branding")}
-                    />
-                  </div>
-                </Card>
-
-                {/* Version History & Rollback */}
-                <Card elevated className="p-5">
-                  <h2 className="mb-3 flex items-center gap-2 text-sm font-bold">
-                    <History className="h-4 w-4 text-[var(--primary-soft-fg)]" />
-                    {t("تاریخچه نسخه‌ها و بازگردانی (Rollback)", "Version History & Rollback")}
-                  </h2>
-                  <div className="space-y-2">
-                    {widgetVersions.map((ver, idx) => (
-                      <div
-                        key={`${ver.version}-${idx}`}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className="h-4 w-4 rounded-full border border-white/20"
-                            style={{ backgroundColor: ver.config.brandHex }}
-                          />
-                          <span className="font-mono font-bold">v{ver.version}</span>
-                          <span className="text-[var(--text-muted)]">
-                            {isFa ? ver.publishedAtFa : ver.publishedAtEn}
-                          </span>
-                        </div>
-                        {idx === 0 ? (
-                          <Badge tone="success">{t("نسخه فعال", "Live")}</Badge>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => handleRollbackStudio(ver)}
-                          >
-                            {t("بازگردانی", "Rollback")}
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </Card>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Save className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      pushToast({
+                        title: t("پیش‌نویس ویجت ذخیره شد", "Widget draft saved"),
+                        variant: "info",
+                      })
+                    }
+                  >
+                    {t("ذخیره پیش‌نویس", "Save Draft")}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                    onClick={handlePublishStudio}
+                  >
+                    {t(
+                      `انتشار نسخه ${fmtNum((widgetVersions[0]?.version ?? 0) + 1)}`,
+                      `Publish v${(widgetVersions[0]?.version ?? 0) + 1}`,
+                    )}
+                  </Button>
+                </div>
               </div>
 
-              {/* Live Preview Column */}
-              <div className="lg:col-span-5">
-                <Card elevated className="sticky top-24 space-y-4 p-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold">
-                      {t("پیش‌نمایش زنده ویجت", "Live Widget Preview")}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setStudioPreviewOpen((p) => !p)}
-                    >
-                      {studioPreviewOpen
-                        ? t("بستن پنجره", "Minimize")
-                        : t("باز کردن پنجره", "Open")}
-                    </Button>
-                  </div>
+              <div className="grid items-start gap-6 lg:grid-cols-12">
+                <div className="space-y-5 lg:col-span-7">
+                  <Card elevated className="space-y-5 p-5">
+                    <ColorPickerPro
+                      hex={widgetConfig.brandHex}
+                      opacity={widgetConfig.opacity}
+                      onChangeHex={(brandHex) => setWidgetConfig((prev) => ({ ...prev, brandHex }))}
+                      onChangeOpacity={(opacity) =>
+                        setWidgetConfig((prev) => ({ ...prev, opacity }))
+                      }
+                    />
 
-                  <div
-                    className={[
-                      "flex min-h-[450px] flex-col items-end justify-end rounded-2xl border border-[var(--border-default)] bg-[#090B10] px-4 pt-4",
-                      widgetConfig.launcherStyle === "tab" ? "pb-0" : "pb-4",
-                    ].join(" ")}
-                  >
-                    {studioPreviewOpen ? (
-                      <div
-                        style={{ borderRadius: `${widgetConfig.borderRadius}px` }}
-                        className={[
-                          "mb-3 w-full overflow-hidden border shadow-2xl",
-                          isWidgetDark
-                            ? "border-[#202636] bg-[#11141C] text-[#F3F4F6]"
-                            : "border-[#E2E8F0] bg-white text-[#0F172A]",
-                        ].join(" ")}
-                      >
+                    <div className="grid gap-4 border-t border-[var(--border-default)] pt-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                          {t("تم ویجت", "Widget Theme")}
+                        </p>
+                        <SegmentedControl
+                          value={widgetConfig.widgetTheme}
+                          onChange={(v) =>
+                            setWidgetConfig((prev) => ({
+                              ...prev,
+                              widgetTheme: v as "dark" | "light",
+                            }))
+                          }
+                          options={[
+                            { value: "dark", label: t("تیره", "Dark") },
+                            { value: "light", label: t("روشن", "Light") },
+                          ]}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                          {t("مدل دکمه لانچر", "Launcher Style")}
+                        </p>
+                        <CustomSelect
+                          value={widgetConfig.launcherStyle}
+                          onChange={(v) =>
+                            setWidgetConfig((prev) => ({
+                              ...prev,
+                              launcherStyle: v as WidgetConfigDto["launcherStyle"],
+                            }))
+                          }
+                          options={[
+                            {
+                              value: "bubble",
+                              label: t("حبابی دایره‌ای (Bubble)", "Bubble Circle"),
+                            },
+                            { value: "squircle", label: t("مربع گوشه‌گرد (Squircle)", "Squircle") },
+                            { value: "pill", label: t("کپسولی متنی (Pill)", "Pill Button") },
+                            { value: "card", label: t("کارت دعوت گفتگو (Card)", "Floating Card") },
+                            { value: "tab", label: t("تب چسبان پایین (Tab)", "Docked Bottom Tab") },
+                          ]}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Input
+                        label={t("عنوان هدر ویجت", "Header Title")}
+                        value={displayedHeaderTitle}
+                        onChange={(e) => {
+                          setWidgetHeaderEdited(true);
+                          setWidgetConfig((prev) => ({ ...prev, headerTitle: e.target.value }));
+                        }}
+                      />
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                          {t(
+                            `گردی گوشه‌ها (${fmtNum(widgetConfig.borderRadius)} پیکسل)`,
+                            `Border Radius (${widgetConfig.borderRadius}px)`,
+                          )}
+                        </label>
+                        <input
+                          type="range"
+                          min={8}
+                          max={28}
+                          value={widgetConfig.borderRadius}
+                          onChange={(e) =>
+                            setWidgetConfig((prev) => ({
+                              ...prev,
+                              borderRadius: Number(e.target.value),
+                            }))
+                          }
+                          className="mt-2 w-full accent-[#6366F1]"
+                        />
+                      </div>
+                    </div>
+
+                    <Textarea
+                      label={t("پیام خوش‌آمدگویی", "Welcome Message")}
+                      rows={2}
+                      value={displayedWelcomeMessage}
+                      onChange={(e) => {
+                        setWidgetWelcomeEdited(true);
+                        setWidgetConfig((prev) => ({ ...prev, welcomeMessage: e.target.value }));
+                      }}
+                    />
+
+                    <div className="grid gap-3 border-t border-[var(--border-default)] pt-4 sm:grid-cols-2">
+                      <Switch
+                        checked={widgetConfig.enableDeptRouting}
+                        onChange={(v) =>
+                          setWidgetConfig((prev) => ({ ...prev, enableDeptRouting: v }))
+                        }
+                        label={t("انتخاب دپارتمان پیش از چت", "Pre-Chat Department Picker")}
+                        description={t(
+                          "خاموش = چت مستقیم فوری + ارجاع توسط پشتیبان",
+                          "Off = Instant direct chat + agent handoff",
+                        )}
+                      />
+                      <Switch
+                        checked={widgetConfig.enableOfflineForm}
+                        onChange={(v) =>
+                          setWidgetConfig((prev) => ({ ...prev, enableOfflineForm: v }))
+                        }
+                        label={t("فرم پیام آفلاین", "Offline Form")}
+                      />
+                      <Switch
+                        checked={widgetConfig.showBranding}
+                        onChange={(v) => setWidgetConfig((prev) => ({ ...prev, showBranding: v }))}
+                        label={t("نمایش برند PingDesk", "Show PingDesk Branding")}
+                      />
+                    </div>
+                  </Card>
+
+                  {/* Version History & Rollback */}
+                  <Card elevated className="p-5">
+                    <h2 className="mb-3 flex items-center gap-2 text-sm font-bold">
+                      <History className="h-4 w-4 text-[var(--primary-soft-fg)]" />
+                      {t("تاریخچه نسخه‌ها و بازگردانی (Rollback)", "Version History & Rollback")}
+                    </h2>
+                    <div className="space-y-2">
+                      {widgetVersions.map((ver, idx) => (
                         <div
-                          style={{ backgroundColor: studioHeaderBg, color: studioHeaderFg }}
-                          className="p-4"
+                          key={`${ver.version}-${idx}`}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs"
                         >
-                          <p className="text-sm font-bold">{displayedHeaderTitle}</p>
-                          <p className="mt-1 text-xs opacity-90">{displayedWelcomeMessage}</p>
-                        </div>
-                        <div className="space-y-2 p-4">
-                          {widgetConfig.enableDeptRouting ? (
-                            departments
-                              .filter((d) => d.enabled)
-                              .slice(0, 3)
-                              .map((d) => (
-                                <div
-                                  key={d.id}
-                                  className={[
-                                    "flex items-center gap-2.5 rounded-xl border p-2.5 text-xs",
-                                    isWidgetDark
-                                      ? "border-[#202636] bg-[#171B26]"
-                                      : "border-[#E2E8F0] bg-[#F8FAFC]",
-                                  ].join(" ")}
-                                >
-                                  <span>{d.emoji}</span>
-                                  <span className="font-semibold">
-                                    {isFa ? d.nameFa : d.nameEn}
-                                  </span>
-                                </div>
-                              ))
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className="h-4 w-4 rounded-full border border-white/20"
+                              style={{ backgroundColor: ver.config.brandHex }}
+                            />
+                            <span className="font-mono font-bold">v{ver.version}</span>
+                            <span className="text-[var(--text-muted)]">
+                              {isFa ? ver.publishedAtFa : ver.publishedAtEn}
+                            </span>
+                          </div>
+                          {idx === 0 ? (
+                            <Badge tone="success">{t("نسخه فعال", "Live")}</Badge>
                           ) : (
-                            <p className="text-xs opacity-75">
-                              {t(
-                                "مسیریابی دپارتمان خاموش است — گفتگو مستقیم آغاز می‌شود.",
-                                "Department routing off — direct chat mode.",
-                              )}
-                            </p>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => handleRollbackStudio(ver)}
+                            >
+                              {t("بازگردانی", "Rollback")}
+                            </Button>
                           )}
                         </div>
-                        {widgetConfig.showBranding ? (
-                          <div className="border-t border-white/10 py-1.5 text-center text-[10px] opacity-60">
-                            {t("قدرت‌گرفته از PingDesk", "Powered by PingDesk")}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
+                      ))}
+                    </div>
+                  </Card>
+                </div>
 
-                    {renderStudioLauncher()}
-                  </div>
-                </Card>
+                {/* Live Preview Column */}
+                <div className="lg:col-span-5">
+                  <Card elevated className="sticky top-24 space-y-4 p-5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold">
+                        {t("پیش‌نمایش زنده ویجت", "Live Widget Preview")}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setStudioPreviewOpen((p) => !p)}
+                      >
+                        {studioPreviewOpen
+                          ? t("بستن پنجره", "Minimize")
+                          : t("باز کردن پنجره", "Open")}
+                      </Button>
+                    </div>
+
+                    <div
+                      className={[
+                        "flex min-h-[620px] flex-col items-end justify-end rounded-2xl border border-[var(--border-default)] bg-[#090B10] px-4 pt-4",
+                        widgetConfig.launcherStyle === "tab" ? "pb-0" : "pb-4",
+                      ].join(" ")}
+                    >
+                      {studioPreviewOpen ? (
+                        <div
+                          style={{ borderRadius: `${widgetConfig.borderRadius}px` }}
+                          className={[
+                            "mb-3 flex h-[545px] w-full flex-col overflow-hidden border shadow-2xl",
+                            isWidgetDark
+                              ? "border-white/12 bg-[#0D111A] text-[#F3F4F6]"
+                              : "border-slate-200 bg-white text-[#0F172A]",
+                          ].join(" ")}
+                        >
+                          <div
+                            style={{
+                              background: `linear-gradient(135deg, ${studioHeaderBg} 0%, color-mix(in srgb, ${widgetConfig.brandHex} 72%, #06b6d4) 100%)`,
+                              color: studioHeaderFg,
+                            }}
+                            className="relative shrink-0 overflow-hidden px-4 pt-4 pb-3.5"
+                          >
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute -top-10 -start-10 h-36 w-36 rounded-full bg-white/20 blur-2xl"
+                            />
+                            <div className="relative flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5">
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/18 text-sm font-black backdrop-blur-sm">
+                                  P
+                                </div>
+                                <div>
+                                  <p className="text-sm font-extrabold">{displayedHeaderTitle}</p>
+                                  <p className="mt-0.5 flex items-center gap-1.5 text-[11px] opacity-90">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_0_3px_rgba(52,211,153,0.3)]" />
+                                    <span>{t("آنلاین • آماده پاسخ‌گویی", "Online • Ready")}</span>
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setStudioPreviewOpen(false)}
+                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-black/15 text-xs hover:bg-black/30"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                            <div className="relative mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-black/18 px-3 py-1.5 text-[11px] backdrop-blur-md">
+                              <span className="truncate font-semibold">
+                                {widgetConfig.enableDeptRouting
+                                  ? t("📋 انتخاب دپارتمان پیش از چت", "📋 Pre-chat department menu")
+                                  : t(
+                                      "💳 امور مالی و فاکتور • پاسخ‌گویی زنده",
+                                      "💳 Billing & Invoices • Live",
+                                    )}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px]">
+                                {t("⚡ ۳۵ ثانیه", "⚡ 35s")}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div
+                            className={[
+                              "flex flex-1 flex-col gap-3 overflow-y-auto p-4",
+                              isWidgetDark
+                                ? "bg-[radial-gradient(280px_180px_at_50%_0%,rgba(99,102,241,0.08),transparent_70%),#0B0E16]"
+                                : "bg-gradient-to-b from-slate-50 to-white",
+                            ].join(" ")}
+                          >
+                            {widgetConfig.enableDeptRouting ? (
+                              <div className="space-y-2.5">
+                                <p
+                                  className={[
+                                    "rounded-2xl border px-3.5 py-2.5 text-xs leading-relaxed",
+                                    isWidgetDark
+                                      ? "border-white/10 bg-white/[0.03] text-slate-300"
+                                      : "border-slate-200 bg-white text-slate-700",
+                                  ].join(" ")}
+                                >
+                                  {displayedWelcomeMessage}
+                                </p>
+                                {departments
+                                  .filter((d) => d.enabled)
+                                  .slice(0, 3)
+                                  .map((d) => (
+                                    <div
+                                      key={d.id}
+                                      className={[
+                                        "flex items-center justify-between gap-2.5 rounded-2xl border p-3 text-xs",
+                                        isWidgetDark
+                                          ? "border-white/10 bg-white/[0.035]"
+                                          : "border-slate-200 bg-white shadow-xs",
+                                      ].join(" ")}
+                                    >
+                                      <div className="flex items-center gap-2.5">
+                                        <span
+                                          style={{ backgroundColor: `${d.color}22` }}
+                                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base"
+                                        >
+                                          {d.emoji}
+                                        </span>
+                                        <div>
+                                          <p className="font-bold">{isFa ? d.nameFa : d.nameEn}</p>
+                                          <p className="mt-0.5 text-[10.5px] opacity-65">
+                                            {isFa ? d.descFa : d.descEn}
+                                          </p>
+                                        </div>
+                                      </div>
+                                      <span className="text-xs opacity-50">{isFa ? "←" : "→"}</span>
+                                    </div>
+                                  ))}
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex max-w-[88%] flex-col items-start gap-1">
+                                  <span className="px-1 text-[10px] opacity-60">
+                                    {t("تیم پشتیبانی PingDesk", "PingDesk Support")}
+                                  </span>
+                                  <div
+                                    className={[
+                                      "rounded-2xl rounded-es-sm border px-3.5 py-2.5 text-xs leading-relaxed",
+                                      isWidgetDark
+                                        ? "border-white/8 bg-[#161C2C] text-slate-100"
+                                        : "border-slate-200 bg-white text-slate-800 shadow-xs",
+                                    ].join(" ")}
+                                  >
+                                    {displayedWelcomeMessage}
+                                    <p className="mt-1 text-end text-[9.5px] opacity-55">
+                                      {t("۱۴:۰۵", "14:05")}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="ms-auto flex max-w-[86%] flex-col items-end gap-1">
+                                  <span className="px-1 text-[10px] opacity-60">
+                                    {t("شما", "You")}
+                                  </span>
+                                  <div
+                                    style={{
+                                      backgroundColor: widgetConfig.brandHex,
+                                      color: studioHeaderFg,
+                                    }}
+                                    className="rounded-2xl rounded-ee-sm px-3.5 py-2.5 text-xs leading-relaxed shadow-md"
+                                  >
+                                    {t(
+                                      "سلام وقت بخیر، برای سفارش #4821 نیاز به فاکتور رسمی شرکتی دارم.",
+                                      "Hi! Could I get an official company invoice for order #4821?",
+                                    )}
+                                    <p className="mt-1 text-end text-[9.5px] opacity-80">
+                                      {t("۱۴:۰۶ ✓✓", "14:06 ✓✓")}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="mx-auto rounded-full border border-emerald-500/30 bg-emerald-500/12 px-3 py-1 text-center text-[10.5px] font-bold text-emerald-400">
+                                  {t(
+                                    "⇄ گفتگو به بخش «💳 امور مالی و فاکتور» ارجاع شد",
+                                    "⇄ Connected to 💳 Billing & Invoices",
+                                  )}
+                                </div>
+
+                                <div className="flex max-w-[88%] flex-col items-start gap-1">
+                                  <span className="px-1 text-[10px] opacity-60">
+                                    {t("سعید نادری • امور مالی", "Saeed • Billing")}
+                                  </span>
+                                  <div
+                                    className={[
+                                      "rounded-2xl rounded-es-sm border px-3.5 py-2.5 text-xs leading-relaxed",
+                                      isWidgetDark
+                                        ? "border-white/8 bg-[#161C2C] text-slate-100"
+                                        : "border-slate-200 bg-white text-slate-800 shadow-xs",
+                                    ].join(" ")}
+                                  >
+                                    {t(
+                                      "سلام! فاکتور رسمی سفارش #4821 همین الان صادر و به ایمیل شما ارسال شد.",
+                                      "Hi! Your official invoice for order #4821 has been generated and emailed.",
+                                    )}
+                                    <p className="mt-1 text-end text-[9.5px] opacity-55">
+                                      {t("۱۴:۰۷", "14:07")}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+                                  {(isFa
+                                    ? ["📦 پیگیری سفارش", "💳 فاکتور رسمی", "🛠️ راهنمای فنی"]
+                                    : ["📦 Track order", "💳 Billing", "🛠️ Tech help"]
+                                  ).map((chip) => (
+                                    <span
+                                      key={chip}
+                                      style={{
+                                        borderColor: `${widgetConfig.brandHex}66`,
+                                        backgroundColor: `${widgetConfig.brandHex}18`,
+                                      }}
+                                      className="rounded-full border px-2.5 py-1 text-[10.5px] font-semibold"
+                                    >
+                                      {chip}
+                                    </span>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                          </div>
+
+                          {!widgetConfig.enableDeptRouting ? (
+                            <div
+                              className={[
+                                "shrink-0 border-t px-3 pt-2.5 pb-1.5",
+                                isWidgetDark
+                                  ? "border-white/10 bg-[#0D111A]"
+                                  : "border-slate-200 bg-white",
+                              ].join(" ")}
+                            >
+                              <div
+                                className={[
+                                  "flex items-center gap-2 rounded-2xl border px-3 py-1.5",
+                                  isWidgetDark
+                                    ? "border-white/12 bg-[#141926]"
+                                    : "border-slate-300 bg-slate-50",
+                                ].join(" ")}
+                              >
+                                <span className="flex-1 text-xs opacity-55">
+                                  {t("پیام خود را بنویسید...", "Type your message...")}
+                                </span>
+                                <span
+                                  style={{
+                                    backgroundColor: widgetConfig.brandHex,
+                                    color: studioHeaderFg,
+                                  }}
+                                  className="flex h-8 w-8 items-center justify-center rounded-xl shadow-sm"
+                                >
+                                  <Send className="h-3.5 w-3.5 rtl:-scale-x-100" />
+                                </span>
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {widgetConfig.showBranding ? (
+                            <div
+                              className={[
+                                "shrink-0 py-1.5 text-center text-[10px] opacity-55",
+                                isWidgetDark ? "bg-[#0D111A]" : "bg-white",
+                              ].join(" ")}
+                            >
+                              {t(
+                                "قدرت‌گرفته از PingDesk • ارتباط رمزنگاری‌شده",
+                                "Powered by PingDesk • Encrypted",
+                              )}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {renderStudioLauncher()}
+                    </div>
+                  </Card>
+                </div>
               </div>
             </div>
           ) : null}
@@ -2384,29 +3246,30 @@ export function InteractiveDemoPanel() {
             </div>
           ) : null}
 
-          {/* 7. SETTINGS & SECURITY (Dedicated Multi-Section Settings Page) */}
+          {/* 7. SETTINGS (Focused Preferences — Profile & Security live in dedicated Profile Page) */}
           {activeTab === "settings" ? (
             <div className="mx-auto max-w-5xl space-y-6">
               <div>
                 <h1 className="text-2xl font-extrabold">
-                  {t("تنظیمات حساب، ظاهر و امنیت", "Settings, Appearance & Security")}
+                  {isAgentView
+                    ? t("تنظیمات شخصی میز کار", "Personal Desk Preferences")
+                    : t("تنظیمات ظاهر، اعلان و گردش‌کار", "Appearance, Alerts & Workflow Settings")}
                 </h1>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
                   {t(
-                    "مدیریت تم تیره/روشن، زبان و جهت رابط کاربری، اطلاعات پروفایل، ترجیحات اعلان‌ها و وضعیت امنیتی پنل.",
-                    "Manage dark/light theme, interface language & direction, profile details, alert preferences, and security.",
+                    "تنظیمات کاربردی محیط کار شامل تم و زبان، کانال‌های اعلان و رفتار صندوق گفتگو. مدیریت هویت، شیفت کاری و امنیت حساب از صفحه پروفایل در هدر انجام می‌شود.",
+                    "Practical workspace preferences for theme, language, notification channels, and inbox behavior. Identity, shift schedule, and account security live in your Profile page.",
                   )}
                 </p>
               </div>
 
-              {/* Section Tabs */}
+              {/* Focused Section Tabs (No duplicate Profile tab) */}
               <div className="flex flex-wrap gap-2 border-b border-[var(--border-default)] pb-3">
                 {(
                   [
                     { id: "appearance", label: t("ظاهر و زبان", "Appearance & Language") },
-                    { id: "profile", label: t("پروفایل کاربری", "Profile") },
                     { id: "notifications", label: t("اعلان‌ها و هشدارها", "Notifications") },
-                    { id: "security", label: t("امنیت و نشست‌ها", "Security & Sessions") },
+                    { id: "workflow", label: t("گردش‌کار گفتگو", "Inbox Workflow") },
                   ] as const
                 ).map((sec) => (
                   <button
@@ -2568,66 +3431,20 @@ export function InteractiveDemoPanel() {
                 </div>
               ) : null}
 
-              {/* Tab 2: Profile */}
-              {settingsSection === "profile" ? (
-                <Card elevated className="max-w-2xl space-y-5 p-6">
-                  <div className="flex items-center gap-4">
-                    <Avatar
-                      name={displayedProfileName}
-                      src={demoAvatarDataUrl}
-                      size="lg"
-                      status="online"
-                    />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-sm font-bold">{displayedProfileName}</h2>
-                        <Badge tone="primary">{getRoleLabel("OWNER", isFa)}</Badge>
-                      </div>
-                      <p dir="ltr" className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
-                        demo@pingdesk.app
-                      </p>
-                    </div>
-                  </div>
-                  <Input
-                    label={t("نام نمایشی در پنل و چت", "Display Name")}
-                    value={displayedProfileName}
-                    onChange={(e) => {
-                      setDemoProfileNameEdited(true);
-                      setDemoProfileName(e.target.value);
-                    }}
-                  />
-                  <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--text-muted)]">
-                    {t(
-                      "تغییر آدرس ایمیل به‌صورت مستقیم در جدول پروفایل از طریق قوانین دیتابیس مسدود است و تنها از مسیر احراز هویت رسمی انجام می‌شود.",
-                      "Direct profile email changes are blocked at the database authorization boundary and handled strictly via Auth.",
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() =>
-                        pushToast({
-                          title: t("تغییرات پروفایل ذخیره شد", "Profile changes saved"),
-                          variant: "success",
-                        })
-                      }
-                    >
-                      {t("ذخیره تغییرات", "Save Changes")}
-                    </Button>
-                    <Button variant="secondary" size="sm" onClick={() => setActiveTab("profile")}>
-                      {t("باز کردن صفحه کامل پروفایل", "Open Full Profile Page")}
-                    </Button>
-                  </div>
-                </Card>
-              ) : null}
-
-              {/* Tab 3: Notifications */}
+              {/* Tab 2: Notifications */}
               {settingsSection === "notifications" ? (
                 <Card elevated className="max-w-2xl space-y-4 p-6">
-                  <h2 className="text-sm font-bold">
-                    {t("کانال‌های دریافت اعلان", "Notification Delivery Channels")}
-                  </h2>
+                  <div>
+                    <h2 className="text-sm font-bold">
+                      {t("کانال‌های دریافت اعلان و هشدارها", "Notification Channels & Alerts")}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      {t(
+                        "انتخاب کنید کدام رویدادها با صدا، زنگوله هدر یا ایمیل به شما اطلاع داده شوند.",
+                        "Choose which support events trigger sound alerts, header bell badges, or offline emails.",
+                      )}
+                    </p>
+                  </div>
                   <Switch
                     checked={inAppPref}
                     onChange={setInAppPref}
@@ -2638,9 +3455,18 @@ export function InteractiveDemoPanel() {
                     )}
                   />
                   <Switch
+                    checked={soundAlertPref}
+                    onChange={setSoundAlertPref}
+                    label={t("صدای هشدار پیام جدید مشتری", "Incoming Message Sound")}
+                    description={t(
+                      "پخش صدای کوتاه هنگام ورود پیام جدید در گفتگوهای فعال شما",
+                      "Play a subtle chime when a visitor sends a new message",
+                    )}
+                  />
+                  <Switch
                     checked={emailPref}
                     onChange={setEmailPref}
-                    label={t("اعلان ایمیلی گفتگوهای جدید", "Email Alerts for New Chats")}
+                    label={t("اعلان ایمیلی هنگام آفلاین بودن", "Offline Email Alerts")}
                     description={t(
                       "ارسال ایمیل زمانی که آنلاین نیستید و گفتگویی به شما محول می‌شود",
                       "Send email alerts when offline and assigned a conversation",
@@ -2667,190 +3493,90 @@ export function InteractiveDemoPanel() {
                 </Card>
               ) : null}
 
-              {/* Tab 4: Security & Sessions */}
-              {settingsSection === "security" ? (
-                <div className="grid gap-5 lg:grid-cols-2">
-                  <Card elevated className="space-y-3 p-6 text-xs">
-                    <p className="flex items-center gap-2 text-sm font-bold text-[var(--success-fg)]">
-                      <ShieldCheck className="h-4 w-4" />
-                      {t("وضعیت امنیت معماری PingDesk", "PingDesk Security Posture")}
-                    </p>
-                    <ul className="list-disc space-y-2 ps-5 text-[var(--text-secondary)]">
-                      <li>
-                        {t(
-                          "ورود دو مرحله‌ای اجباری Email OTP (HMAC-SHA256) با انقضای ۵ دقیقه‌ای",
-                          "Mandatory Email OTP (HMAC-SHA256) with 5-minute TTL",
-                        )}
-                      </li>
-                      <li>
-                        {t(
-                          "پشتیبانی از TOTP MFA با اپلیکیشن‌های Authenticator (AAL2)",
-                          "Optional TOTP Authenticator MFA (AAL2 assurance)",
-                        )}
-                      </li>
-                      <li>
-                        {t(
-                          "ایزوله‌سازی چندمستاجره با PostgreSQL RLS و RPCهای اتمیک",
-                          "Multi-tenant PostgreSQL RLS and atomic server-side RPCs",
-                        )}
-                      </li>
-                      <li>{getAttachmentsTemporarilyUnavailableMessage(locale)}</li>
-                    </ul>
-                  </Card>
-
-                  <Card elevated className="space-y-3 p-6 text-xs">
+              {/* Tab 3: Inbox & Chat Workflow */}
+              {settingsSection === "workflow" ? (
+                <Card elevated className="max-w-2xl space-y-4 p-6">
+                  <div>
                     <h2 className="text-sm font-bold">
-                      {t("نشست‌های فعال (نمونه دمو)", "Active Sessions (Demo)")}
+                      {t("تنظیمات گردش‌کار صندوق گفتگو", "Live Inbox Workflow Preferences")}
                     </h2>
-                    <div className="rounded-xl border border-[var(--primary-soft-border)] bg-[var(--primary-soft-bg)]/40 p-3.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold">
-                          {t("مرورگر فعلی (محیط دمو)", "Current Browser (Demo Sandbox)")}
-                        </span>
-                        <Badge tone="success">{t("فعال", "Active")}</Badge>
-                      </div>
-                      <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                        {t(
-                          "بدون نشست دیتابیسی — در حساب واقعی امکان لغو یکپارچه تمام نشست‌ها (Global Revoke) وجود دارد.",
-                          "Zero database session — real accounts support full Global Session Revocation.",
-                        )}
-                      </p>
-                    </div>
-                  </Card>
-                </div>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      {t(
+                        "رفتار کادر ارسال پیام، پاسخ‌های آماده و نمایش وضعیت تایپ را مطابق عادت کاری خود تنظیم کنید.",
+                        "Customize composer shortcuts, slash canned responses, and live typing behavior.",
+                      )}
+                    </p>
+                  </div>
+                  <Switch
+                    checked={sendOnEnter}
+                    onChange={(next) => {
+                      setSendOnEnter(next);
+                      pushToast({
+                        title: next
+                          ? t("ارسال با Enter فعال شد", "Enter-to-send enabled")
+                          : t("ارسال با Ctrl+Enter فعال شد", "Ctrl+Enter to send enabled"),
+                        variant: "info",
+                      });
+                    }}
+                    label={t("ارسال سریع پیام با کلید Enter", "Send Message on Enter")}
+                    description={t(
+                      "در حالت غیرفعال، Enter خط جدید ایجاد می‌کند و پیام با Ctrl+Enter ارسال می‌شود.",
+                      "When disabled, Enter inserts a newline and Ctrl+Enter sends the message.",
+                    )}
+                  />
+                  <Switch
+                    checked={slashMacrosEnabled}
+                    onChange={setSlashMacrosEnabled}
+                    label={t("فعال‌سازی پاسخ‌های آماده با «/»", "Enable Slash (/) Canned Macros")}
+                    description={t(
+                      "با تایپ کاراکتر / در ابتدای پیام، لیست پاسخ‌های آماده سریع باز می‌شود.",
+                      "Type / at the start of a reply to insert saved quick-response macros.",
+                    )}
+                  />
+                  <Switch
+                    checked={typingIndicatorPref}
+                    onChange={setTypingIndicatorPref}
+                    label={t("نمایش وضعیت «در حال نوشتن» به مشتری", "Show Typing Indicator")}
+                    description={t(
+                      "به بازدیدکننده نشان می‌دهد که کارشناس در حال پاسخ‌گویی است.",
+                      "Let visitors see live typing feedback while you compose a reply.",
+                    )}
+                  />
+                  <Switch
+                    checked={autoAdvanceResolvedPref}
+                    onChange={setAutoAdvanceResolvedPref}
+                    label={t(
+                      "باز شدن خودکار گفتگوی بعدی پس از حل‌وفصل",
+                      "Auto-Advance After Resolve",
+                    )}
+                    description={t(
+                      "پس از تغییر وضعیت گفتگو به «حل‌شده»، به‌صورت خودکار به گفتگوی باز بعدی بروید.",
+                      "Automatically focus the next open conversation after resolving the current one.",
+                    )}
+                  />
+                </Card>
               ) : null}
             </div>
           ) : null}
           {/* 8. DEDICATED PROFILE PAGE (Demo Sandbox) */}
           {activeTab === "profile" ? (
-            <div className="mx-auto max-w-4xl space-y-6">
-              <Card elevated className="overflow-hidden">
-                <div className="h-28 bg-gradient-to-l from-[#4F46E5]/35 via-[#6366F1]/20 to-[#06B6D4]/20 sm:h-32" />
-                <div className="flex flex-wrap items-end justify-between gap-4 px-6 pb-6">
-                  <div className="-mt-12 flex flex-wrap items-end gap-4">
-                    <div className="rounded-full bg-[var(--bg-surface)] p-1.5 shadow-xl">
-                      <Avatar
-                        name={displayedProfileName}
-                        src={demoAvatarDataUrl}
-                        size="xl"
-                        status="online"
-                      />
-                    </div>
-                    <div className="pb-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h1 className="text-xl font-extrabold">{displayedProfileName}</h1>
-                        <Badge tone="primary">{getRoleLabel("OWNER", isFa)}</Badge>
-                      </div>
-                      <p dir="ltr" className="mt-1 font-mono text-xs text-[var(--text-muted)]">
-                        demo@pingdesk.app
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold hover:border-[var(--primary-border)]">
-                      {t("انتخاب عکس پیش‌نمایش", "Preview Photo")}
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const reader = new FileReader();
-                          reader.onload = () => {
-                            if (typeof reader.result === "string") {
-                              setDemoAvatarDataUrl(reader.result);
-                            }
-                          };
-                          reader.readAsDataURL(file);
-                          e.target.value = "";
-                        }}
-                      />
-                    </label>
-                    {demoAvatarDataUrl ? (
-                      <Button size="sm" variant="ghost" onClick={() => setDemoAvatarDataUrl(null)}>
-                        {t("حذف عکس", "Remove Photo")}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </Card>
-
-              <div className="grid gap-5 md:grid-cols-2">
-                <Card elevated className="space-y-4 p-6">
-                  <h2 className="text-sm font-bold">
-                    {t("ویرایش نام و تست آواتار هوشمند", "Edit Name & Test Smart Avatar")}
-                  </h2>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {t(
-                      "بدون عکس، نام تک‌کلمه‌ای (مثلاً «رضا») حرف اول و نام دوکلمه‌ای (مثلاً «آرش کاظمی») حرف اول نام و نام خانوادگی را روی آواتار نشان می‌دهد.",
-                      "Without a photo, single-word names display 1 initial and multi-word names display first + last initials.",
-                    )}
-                  </p>
-                  <Input
-                    label={t("نام و نام خانوادگی", "Full Name")}
-                    value={displayedProfileName}
-                    onChange={(e) => {
-                      setDemoProfileNameEdited(true);
-                      setDemoProfileName(e.target.value);
-                    }}
-                  />
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() =>
-                      pushToast({
-                        title: t("پروفایل دمو به‌روزرسانی شد", "Demo profile updated"),
-                        variant: "success",
-                      })
-                    }
-                  >
-                    {t("ذخیره تغییرات", "Save Changes")}
-                  </Button>
-                </Card>
-
-                <Card elevated className="space-y-4 p-6">
-                  <h2 className="text-sm font-bold">
-                    {t("خلاصه فعالیت و امنیت حساب", "Activity & Account Security")}
-                  </h2>
-                  <div className="grid grid-cols-2 gap-3 text-center text-xs">
-                    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3">
-                      <p className="text-lg font-extrabold text-[var(--primary-soft-fg)] tabular-nums">
-                        {fmtNum(142)}
-                      </p>
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        {t("گفتگوی حل‌شده", "Resolved Chats")}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3">
-                      <p className="text-lg font-extrabold text-emerald-400 tabular-nums">
-                        {t("۲۶ ثانیه", "26s")}
-                      </p>
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        {t("میانگین پاسخ", "Avg. FRT")}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setSettingsSection("appearance");
-                        setActiveTab("settings");
-                      }}
-                    >
-                      {t("تنظیمات ظاهر و زبان", "Theme & Language")}
-                    </Button>
-                    <Link href="/login">
-                      <Button size="sm" variant="primary">
-                        {t("ورود به حساب واقعی", "Sign In to Real Account")}
-                      </Button>
-                    </Link>
-                  </div>
-                </Card>
-              </div>
-            </div>
+            <DemoProfileView
+              isAgentView={isAgentView}
+              availability={agentAvailability}
+              onChangeAvailability={setAgentAvailability}
+              displayName={displayedProfileName}
+              onChangeDisplayName={(v) => {
+                setDemoProfileNameEdited(true);
+                setDemoProfileName(v);
+              }}
+              avatarDataUrl={demoAvatarDataUrl}
+              onChangeAvatarDataUrl={setDemoAvatarDataUrl}
+              jobTitle={demoProfileJobTitle}
+              onChangeJobTitle={setDemoProfileJobTitle}
+              bio={demoProfileBio}
+              onChangeBio={setDemoProfileBio}
+              onBackToDashboard={() => setActiveTab("overview")}
+            />
           ) : null}
         </main>
 

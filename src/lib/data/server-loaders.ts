@@ -11,6 +11,15 @@ export interface ServerUserProfile {
   readonly fullName: string;
   readonly email: string;
   readonly avatarUrl?: string | null;
+  readonly jobTitle?: string;
+  readonly bio?: string;
+  readonly phoneExt?: string;
+  readonly chatSignature?: string;
+  readonly timezone?: string;
+  readonly shiftStart?: string;
+  readonly shiftEnd?: string;
+  readonly workdays?: readonly string[];
+  readonly maxConcurrentChats?: number;
   readonly authenticated: boolean;
 }
 
@@ -38,6 +47,7 @@ export interface WorkspaceOverviewServerData {
   readonly workspaceSlug: string;
   readonly defaultSiteId: string | null;
   readonly user: ServerUserProfile;
+  readonly userRole?: TenantRole | null;
   readonly openConversationsCount: number;
   readonly avgFirstResponseSeconds: number | null;
   readonly csatPercent: number | null;
@@ -204,15 +214,30 @@ export async function getServerUserProfile(): Promise<ServerUserProfile> {
       }
     }
 
+    const meta = user.user_metadata ?? {};
+    const rawWorkdays = Array.isArray(meta.workdays)
+      ? meta.workdays.filter((d): d is string => typeof d === "string").slice(0, 7)
+      : ["sat", "sun", "mon", "tue", "wed"];
+
     return {
       userId: user.id,
       fullName:
         (typeof profile?.full_name === "string" && profile.full_name.trim()) ||
-        (typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name) ||
+        (typeof meta.full_name === "string" && meta.full_name) ||
         user.email?.split("@")[0] ||
         "",
       email: user.email ?? "",
       avatarUrl,
+      jobTitle: typeof meta.job_title === "string" ? meta.job_title : "",
+      bio: typeof meta.bio === "string" ? meta.bio : "",
+      phoneExt: typeof meta.phone_ext === "string" ? meta.phone_ext : "",
+      chatSignature: typeof meta.chat_signature === "string" ? meta.chat_signature : "",
+      timezone: typeof meta.timezone === "string" ? meta.timezone : "Asia/Tehran",
+      shiftStart: typeof meta.shift_start === "string" ? meta.shift_start : "09:00",
+      shiftEnd: typeof meta.shift_end === "string" ? meta.shift_end : "18:00",
+      workdays: rawWorkdays,
+      maxConcurrentChats:
+        typeof meta.max_concurrent_chats === "number" ? meta.max_concurrent_chats : 6,
       authenticated: true,
     };
   } catch (err) {
@@ -316,7 +341,7 @@ export async function getWorkspaceOverviewData(
     }
 
     const defaultSiteId = String(firstSite.id);
-    const [analyticsRes, deptRes, cfgRes] = await Promise.all([
+    const [analyticsRes, deptRes, cfgRes, siteMemberRes] = await Promise.all([
       supabase.rpc("get_site_analytics_summary", {
         p_workspace_id: ctx.workspaceId,
         p_site_id: defaultSiteId,
@@ -333,7 +358,20 @@ export async function getWorkspaceOverviewData(
         .eq("workspace_id", ctx.workspaceId)
         .eq("site_id", defaultSiteId)
         .maybeSingle(),
+      ctx.user.userId
+        ? supabase
+            .from("site_members")
+            .select("role")
+            .eq("workspace_id", ctx.workspaceId)
+            .eq("site_id", defaultSiteId)
+            .eq("user_id", ctx.user.userId)
+            .eq("status", "ACTIVE")
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
     ]);
+
+    const resolvedRole =
+      (siteMemberRes.data?.role as TenantRole | undefined) ?? ctx.workspaceRole ?? null;
 
     const agg = (Array.isArray(analyticsRes.data) ? analyticsRes.data[0] : null) as {
       open_conversations?: number | string;
@@ -352,6 +390,7 @@ export async function getWorkspaceOverviewData(
       workspaceSlug,
       defaultSiteId,
       user: ctx.user,
+      userRole: resolvedRole,
       openConversationsCount: openCount,
       avgFirstResponseSeconds: agg ? Number(agg.avg_first_response_seconds ?? 0) : null,
       csatPercent: avgCsatRaw !== null ? Math.round((avgCsatRaw / 5) * 100) : null,

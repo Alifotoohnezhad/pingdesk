@@ -22,6 +22,8 @@ export default async function WorkspaceOverviewPage({
       {...(data.defaultSiteId ? { siteId: data.defaultSiteId } : {})}
       userName={data.user.authenticated ? data.user.fullName : undefined}
       userEmail={data.user.email}
+      userAvatarUrl={data.user.avatarUrl ?? null}
+      userRole={data.userRole ?? null}
     >
       <WorkspaceOverviewClient
         data={data}

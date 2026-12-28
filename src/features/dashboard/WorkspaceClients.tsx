@@ -1413,9 +1413,22 @@ export function SiteDiagnosticsClient({
   );
 }
 
-export function WorkspaceSettingsClient({ workspaceSlug }: { readonly workspaceSlug: string }) {
+export function WorkspaceSettingsClient({
+  workspaceSlug,
+  userRole = null,
+}: {
+  readonly workspaceSlug: string;
+  readonly userRole?: TenantRole | null;
+}) {
   const { locale, theme, setLocale, setTheme, t } = useApp();
   const isFa = locale === "fa";
+  const isAgentScoped = userRole === "AGENT" || userRole === "VIEWER";
+  const canManageSites = userRole
+    ? hasWorkspacePermission(userRole, "security:manage")
+    : !isAgentScoped;
+  const canViewBilling = userRole
+    ? hasWorkspacePermission(userRole, "billing:read")
+    : !isAgentScoped;
 
   return (
     <div className="space-y-6">
@@ -1423,16 +1436,22 @@ export function WorkspaceSettingsClient({ workspaceSlug }: { readonly workspaceS
         <Breadcrumb
           items={[
             { label: workspaceSlug, href: `/w/${workspaceSlug}` },
-            { label: t("تنظیمات", "Settings") },
+            {
+              label: isAgentScoped
+                ? t("تنظیمات شخصی", "Personal Settings")
+                : t("تنظیمات", "Settings"),
+            },
           ]}
         />
         <h1 className="mt-2 text-2xl font-extrabold">
-          {t("تنظیمات ظاهر، زبان و فضای کاری", "Appearance, Language & Workspace Settings")}
+          {isAgentScoped
+            ? t("تنظیمات ظاهر، زبان و اعلان‌ها", "Appearance, Language & Alert Settings")
+            : t("تنظیمات ظاهر، زبان و فضای کاری", "Appearance, Language & Workspace Settings")}
         </h1>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
           {t(
-            "انتخاب حالت تیره/روشن، زبان رابط کاربری و دسترسی به تنظیمات امنیت و فضای کاری.",
-            "Choose dark/light theme, interface language, and workspace security controls.",
+            "انتخاب حالت تیره/روشن، زبان رابط کاربری و ترجیحات اعلان‌ها. ویرایش پروفایل، شیفت کاری و امنیت حساب از آواتار پروفایل در هدر در دسترس است.",
+            "Choose dark/light theme, interface language, and alert preferences. Edit profile, work schedule, and account security from the header avatar.",
           )}
         </p>
       </div>
@@ -1551,24 +1570,32 @@ export function WorkspaceSettingsClient({ workspaceSlug }: { readonly workspaceS
 
       <Card elevated className="space-y-4 p-6">
         <p className="text-xs text-[var(--text-secondary)]">
-          {t(
-            `شناسه فضای کاری فعلی: ${workspaceSlug}. برای مدیریت سایت‌ها، دامنه‌های مجاز یا تنظیمات حساب کاربری و امنیت (TOTP MFA / نشست‌ها) از بخش‌های زیر استفاده کنید.`,
-            `Current workspace slug: ${workspaceSlug}. Manage sites, allowed domains, or personal account security (TOTP MFA / sessions) below.`,
-          )}
+          {isAgentScoped
+            ? t(
+                `فضای کاری فعال: ${workspaceSlug}. کانال‌های دریافت اعلان و هشدارهای گفتگو را از بخش زیر مدیریت کنید.`,
+                `Active workspace: ${workspaceSlug}. Configure notification channels and chat alerts below.`,
+              )
+            : t(
+                `شناسه فضای کاری فعلی: ${workspaceSlug}. برای مدیریت سایت‌ها، دامنه‌های مجاز یا ترجیحات اعلان‌ها از بخش‌های زیر استفاده کنید.`,
+                `Current workspace slug: ${workspaceSlug}. Manage sites, allowed domains, or notification preferences below.`,
+              )}
         </p>
         <div className="flex flex-wrap gap-2.5">
-          <Link href={`/w/${workspaceSlug}/sites`}>
-            <Button variant="primary">{t("مدیریت سایت‌ها", "Manage Sites")}</Button>
-          </Link>
-          <Link href="/settings/profile">
-            <Button variant="secondary">{t("پروفایل و امنیت حساب", "Profile & Security")}</Button>
-          </Link>
+          {canManageSites ? (
+            <Link href={`/w/${workspaceSlug}/sites`}>
+              <Button variant="primary">{t("مدیریت سایت‌ها", "Manage Sites")}</Button>
+            </Link>
+          ) : null}
           <Link href="/settings/notifications">
-            <Button variant="secondary">{t("ترجیحات اعلان‌ها", "Notification Preferences")}</Button>
+            <Button variant={canManageSites ? "secondary" : "primary"}>
+              {t("ترجیحات اعلان‌ها", "Notification Preferences")}
+            </Button>
           </Link>
-          <Link href={`/w/${workspaceSlug}/billing`}>
-            <Button variant="secondary">{t("وضعیت اشتراک", "Billing Status")}</Button>
-          </Link>
+          {canViewBilling ? (
+            <Link href={`/w/${workspaceSlug}/billing`}>
+              <Button variant="secondary">{t("وضعیت اشتراک", "Billing Status")}</Button>
+            </Link>
+          ) : null}
         </div>
       </Card>
     </div>

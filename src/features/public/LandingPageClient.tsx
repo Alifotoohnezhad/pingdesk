@@ -389,7 +389,7 @@ function StaticLandingWidgetShowcase() {
           aria-label={t("ارسال پیام", "Send message")}
           className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#4F46E5] text-white transition-colors hover:bg-[#4338CA]"
         >
-          <Send className="h-3.5 w-3.5" />
+          <Send className="h-3.5 w-3.5 rtl:-scale-x-100" />
         </button>
       </form>
     </div>

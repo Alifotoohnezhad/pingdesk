@@ -19,6 +19,8 @@ export default async function SiteInboxPage({
       siteId={siteId}
       userName={ctx.user.authenticated ? ctx.user.fullName : undefined}
       userEmail={ctx.user.email}
+      userAvatarUrl={ctx.user.avatarUrl ?? null}
+      userRole={ctx.siteRole ?? ctx.workspaceRole}
       fullBleed
     >
       <LiveInboxWorkspace
