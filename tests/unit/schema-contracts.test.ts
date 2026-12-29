@@ -119,5 +119,14 @@ describe("Database Schema & API Contract Reconciliation", () => {
     );
     expect(departments).toContain("is_custom: true");
     expect(departments).not.toMatch(/\bslug\b/);
+
+    // site_members has a composite FK to workspace_members (not a direct FK to profiles),
+    // so PostgREST embedded joins like `profiles (...)` fail with PGRST200 in Supabase.
+    const teamMembers = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/api/v1/team/members/route.ts"),
+      "utf8",
+    );
+    expect(teamMembers).not.toMatch(/\.from\("site_members"\)[\s\S]*?profiles\s*\(/);
+    expect(teamMembers).toContain('.from("profiles")');
   });
 });

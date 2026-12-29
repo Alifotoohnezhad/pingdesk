@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { hasWorkspacePermission } from "@/config/permissions";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
+import { logEvent } from "@/lib/logging/logger";
 import { requireTenantPermission } from "@/lib/security/server-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -31,20 +32,59 @@ export async function GET(req: NextRequest) {
     const supabase = await createSupabaseServerClient();
     const admin = createSupabaseAdminClient();
 
-    // Active site members (profiles RLS is self-only, so scoped admin lookup runs strictly after requireTenantPermission)
+    // Active site members (profiles RLS is self-only and site_members references workspace_members,
+    // not profiles directly, so PostgREST cannot embed profiles on site_members — fetch profiles in
+    // a second scoped admin query strictly after requireTenantPermission).
     const { data: membersData, error: membersErr } = await admin
       .from("site_members")
-      .select("user_id, role, availability_status, status, profiles ( full_name, email )")
+      .select("user_id, role, availability_status, status")
       .eq("workspace_id", ctx.workspaceId)
       .eq("site_id", resolvedSiteId)
       .eq("status", "ACTIVE");
 
     if (membersErr) {
+      logEvent("error", "team.members_load_failed", {
+        requestId,
+        workspaceId: ctx.workspaceId,
+        siteId: resolvedSiteId,
+        pgCode: membersErr.code ?? null,
+      });
       throw new AppError({
         code: "INTERNAL_ERROR",
         message: "Failed to load site members.",
         statusCode: 500,
       });
+    }
+
+    const userIds = Array.from(new Set((membersData ?? []).map((m) => String(m.user_id))));
+    const profileMap = new Map<string, { full_name?: string | null; email?: string | null }>();
+
+    if (userIds.length > 0) {
+      const { data: profilesData, error: profilesErr } = await admin
+        .from("profiles")
+        .select("id, full_name, email")
+        .in("id", userIds);
+
+      if (profilesErr) {
+        logEvent("error", "team.member_profiles_load_failed", {
+          requestId,
+          workspaceId: ctx.workspaceId,
+          siteId: resolvedSiteId,
+          pgCode: profilesErr.code ?? null,
+        });
+        throw new AppError({
+          code: "INTERNAL_ERROR",
+          message: "Failed to load member profiles.",
+          statusCode: 500,
+        });
+      }
+
+      for (const profile of profilesData ?? []) {
+        profileMap.set(String(profile.id), {
+          full_name: typeof profile.full_name === "string" ? profile.full_name : null,
+          email: typeof profile.email === "string" ? profile.email : null,
+        });
+      }
     }
 
     const { data: macrosData } = await supabase
@@ -76,9 +116,10 @@ export async function GET(req: NextRequest) {
     }
 
     const members = (membersData ?? []).map((m) => {
-      const prof = m.profiles as { full_name?: string; email?: string } | null;
+      const userId = String(m.user_id);
+      const prof = profileMap.get(userId) ?? null;
       return {
-        id: String(m.user_id),
+        id: userId,
         name: (prof?.full_name?.trim() || prof?.email?.split("@")[0] || "Agent").trim(),
         email: prof?.email ?? "",
         role: String(m.role),

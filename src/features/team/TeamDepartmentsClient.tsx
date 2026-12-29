@@ -155,7 +155,14 @@ export function TeamDepartmentsClient({
         setDepartments(deptJson.data);
       }
 
-      if (teamRes.ok && teamJson.success && teamJson.data) {
+      if (!teamRes.ok || !teamJson.success || !teamJson.data) {
+        setErrorMsg(
+          localizeApiError(teamJson.error, locale, {
+            fa: "بارگذاری اعضای تیم ناموفق بود.",
+            en: "Failed to load team members.",
+          }),
+        );
+      } else {
         setCurrentRole(teamJson.data.currentRole);
         setMembers(teamJson.data.members);
         setPendingInvitations(teamJson.data.pendingInvitations ?? []);
