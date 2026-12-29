@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
+import { logEvent } from "@/lib/logging/logger";
 import { normalizeHostname } from "@/lib/security/domain-validator";
 import { assertMutationCsrf, requireAuthenticatedUser } from "@/lib/security/server-auth";
 import { generateSiteKey } from "@/lib/security/visitor-token";
@@ -98,6 +99,11 @@ export async function POST(req: NextRequest) {
           statusCode: 409,
         });
       }
+      logEvent("error", "workspaces.create_atomic_failed", {
+        requestId,
+        pgCode: error?.code ?? null,
+        hasRows: Array.isArray(rows) ? rows.length : 0,
+      });
       throw new AppError({
         code: "INTERNAL_ERROR",
         message: "Failed to initialize workspace atomically.",

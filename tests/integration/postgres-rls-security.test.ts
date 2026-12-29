@@ -14,7 +14,7 @@ const MIGRATIONS = [
   "supabase/migrations/0003_atomic_rpcs_and_rls.sql",
   "supabase/migrations/0004_remediation_rpc_rls_outbox.sql",
   "supabase/migrations/0005_pre_staging_completion.sql",
-  "supabase/seed/dev_seed.sql",
+  "supabase/migrations/0006_subscription_plans_catalog.sql",
 ];
 
 // Deterministic test UUIDs
