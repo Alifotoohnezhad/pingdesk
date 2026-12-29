@@ -128,5 +128,12 @@ describe("Database Schema & API Contract Reconciliation", () => {
     );
     expect(teamMembers).not.toMatch(/\.from\("site_members"\)[\s\S]*?profiles\s*\(/);
     expect(teamMembers).toContain('.from("profiles")');
+
+    // workspace_members uses canonical column `joined_at` (not `created_at`) in migration 0001
+    for (const relPath of ["src/app/api/v1/auth/verify-otp/route.ts", "src/proxy.ts"]) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), relPath), "utf8");
+      expect(content).not.toMatch(/\.from\("workspace_members"\)[\s\S]*?\.order\("created_at"/);
+      expect(content).toContain('.order("joined_at"');
+    }
   });
 });

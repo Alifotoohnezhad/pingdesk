@@ -135,11 +135,11 @@ export async function proxy(request: NextRequest) {
   if (user && (isGuestOnly || (isOnboardingPath && !wantsNewWorkspace))) {
     const { data: membership } = await supabase
       .from("workspace_members")
-      .select("workspaces!inner ( slug, status )")
+      .select("joined_at, workspaces!inner ( slug, status )")
       .eq("user_id", user.id)
       .eq("status", "ACTIVE")
       .eq("workspaces.status", "ACTIVE")
-      .order("created_at", { ascending: true })
+      .order("joined_at", { ascending: true })
       .limit(1)
       .maybeSingle();
     const wsRaw = membership?.workspaces as

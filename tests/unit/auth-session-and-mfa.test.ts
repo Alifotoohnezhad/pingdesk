@@ -383,16 +383,31 @@ describe("Stage B — Auth Session Revocation (H-1), Reset-Password Rate Limit (
             eq: () => ({
               eq: () => ({
                 eq: () => ({
-                  order: () => ({
-                    limit: () => ({
-                      maybeSingle: vi.fn().mockResolvedValue({
-                        data: workspaceSlug
-                          ? { workspaces: { slug: workspaceSlug, status: "ACTIVE" } }
-                          : null,
-                        error: null,
+                  order: (col: string) => {
+                    if (col !== "joined_at") {
+                      return {
+                        limit: () => ({
+                          maybeSingle: vi.fn().mockResolvedValue({
+                            data: null,
+                            error: {
+                              code: "42703",
+                              message: `column workspace_members.${col} does not exist`,
+                            },
+                          }),
+                        }),
+                      };
+                    }
+                    return {
+                      limit: () => ({
+                        maybeSingle: vi.fn().mockResolvedValue({
+                          data: workspaceSlug
+                            ? { workspaces: { slug: workspaceSlug, status: "ACTIVE" } }
+                            : null,
+                          error: null,
+                        }),
                       }),
-                    }),
-                  }),
+                    };
+                  },
                 }),
               }),
             }),

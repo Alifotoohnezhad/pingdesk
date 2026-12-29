@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { AppError, createSuccessResponse, toSafeApiError } from "@/lib/errors/app-error";
+import { logEvent } from "@/lib/logging/logger";
 import { enforceRateLimit } from "@/lib/rate-limit/distributed-limiter";
 import { RATE_LIMIT_POLICIES } from "@/lib/rate-limit/rate-limiter";
 import { assertMutationCsrf, extractClientIp } from "@/lib/security/server-auth";
@@ -52,15 +53,22 @@ export async function POST(req: NextRequest) {
     let workspaceSlug: string | null = null;
     try {
       const admin = createSupabaseAdminClient();
-      const { data: membership } = await admin
+      const { data: membership, error: membershipErr } = await admin
         .from("workspace_members")
-        .select("workspaces!inner ( slug, status )")
+        .select("joined_at, workspaces!inner ( slug, status )")
         .eq("user_id", verified.userId)
         .eq("status", "ACTIVE")
         .eq("workspaces.status", "ACTIVE")
-        .order("created_at", { ascending: true })
+        .order("joined_at", { ascending: true })
         .limit(1)
         .maybeSingle();
+
+      if (membershipErr) {
+        logEvent("warn", "auth.verify_otp_workspace_lookup_failed", {
+          requestId,
+          pgCode: membershipErr.code ?? null,
+        });
+      }
 
       const wsRaw = membership?.workspaces as
         { slug?: string } | Array<{ slug?: string }> | null | undefined;
