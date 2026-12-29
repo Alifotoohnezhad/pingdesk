@@ -1017,7 +1017,7 @@ export function UserProfilePageClient({
                   )}
                 </p>
               </div>
-              <Link href="/onboarding">
+              <Link href="/onboarding?mode=new">
                 <Button variant="primary" size="sm">
                   {t("ساخت فضای کاری جدید", "Create Workspace")}
                 </Button>

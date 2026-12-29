@@ -222,10 +222,20 @@ pre,
   font-family: var(--font-mono);
 }
 
-/* Accessible WCAG 2.2 Focus Visible Ring */
-:focus-visible {
-  outline: 2px solid var(--primary-border);
-  outline-offset: 2px;
+@layer base {
+  /* Accessible WCAG 2.2 Focus Visible Ring for buttons, links, and keyboard controls */
+  :focus-visible {
+    outline: 2px solid var(--primary-border);
+    outline-offset: 2px;
+  }
+
+  /* Text inputs and textareas show rounded border + ring focus on their full container */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not(
+      [type="submit"]
+    ):not([type="reset"]):focus-visible,
+  textarea:focus-visible {
+    outline: none;
+  }
 }
 
 /* Subtle custom scrollbars */
@@ -478,7 +488,9 @@ html[dir="ltr"] .pd-auth-tabs[data-mode="register"] .pd-auth-tab-indicator {
   color: var(--text-muted);
 }
 
-.pd-auth-input:focus {
+.pd-auth-input:focus,
+.pd-auth-input:focus-visible {
+  outline: none;
   background: var(--auth-input-focus-bg);
   border-color: rgba(129, 140, 248, 0.72);
   box-shadow:
@@ -667,7 +679,7 @@ html[dir="ltr"] .pd-auth-tabs[data-mode="register"] .pd-auth-tab-indicator {
   animation: pdInputShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
-.pd-input-shake input,
+.pd-input-shake .pd-input-shell,
 .pd-input-shake textarea {
   border-color: var(--danger-border) !important;
   box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.18);

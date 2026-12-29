@@ -15,6 +15,17 @@ function VerifyOtpForm() {
   const { dict, locale, t, pushToast, clearAuthDraft } = useApp();
   const maskedEmail = params.get("email") ?? "";
   const isSignup = params.get("mode") === "signup";
+  const rawNext = params.get("next") ?? "";
+  const safeNext =
+    rawNext.startsWith("/") &&
+    !rawNext.startsWith("//") &&
+    !rawNext.startsWith("/login") &&
+    !rawNext.startsWith("/register") &&
+    !rawNext.startsWith("/verify-otp") &&
+    rawNext !== "/onboarding" &&
+    rawNext !== "/onboarding/workspace"
+      ? rawNext
+      : null;
 
   const [digits, setDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +83,7 @@ function VerifyOtpForm() {
       });
       const data = (await res.json().catch(() => ({}))) as {
         success?: boolean;
+        data?: { redirectTo?: string; workspaceSlug?: string | null };
         error?: { code?: string; message?: string };
       };
       if (!res.ok || !data.success) {
@@ -86,7 +98,11 @@ function VerifyOtpForm() {
 
       clearAuthDraft();
       pushToast({ title: t("ورود با موفقیت تأیید شد", "Sign-in verified"), variant: "success" });
-      router.push("/onboarding");
+      const serverRedirect =
+        typeof data.data?.redirectTo === "string" && data.data.redirectTo.startsWith("/")
+          ? data.data.redirectTo
+          : "/onboarding";
+      router.replace(safeNext ?? serverRedirect);
     } catch {
       setError(t("خطا در ارتباط با سرور.", "Server connection error."));
     } finally {
@@ -167,7 +183,7 @@ function VerifyOtpForm() {
               value={digit}
               onChange={(e) => handleDigitChange(i, e.target.value)}
               onKeyDown={(e) => handleKeyDown(i, e)}
-              className="h-13 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-center font-mono text-xl font-bold text-[var(--text-primary)] transition-all focus:border-[var(--primary-border)] focus:ring-2 focus:ring-[var(--primary-focus)] focus:outline-none"
+              className="h-13 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-center font-mono text-xl font-bold text-[var(--text-primary)] transition-all outline-none focus:border-[var(--primary-border)] focus:ring-2 focus:ring-[var(--primary-focus)] focus:outline-none focus-visible:outline-none"
             />
           ))}
         </div>

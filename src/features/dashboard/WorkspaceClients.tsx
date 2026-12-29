@@ -668,7 +668,7 @@ export function WorkspacesListClient({
         <Button
           variant="primary"
           leftIcon={<Plus className="h-4 w-4" />}
-          onClick={() => router.push("/onboarding")}
+          onClick={() => router.push("/onboarding?mode=new")}
         >
           {t("ساخت فضای کاری جدید", "Create Workspace")}
         </Button>

@@ -27,7 +27,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
       ) : null}
       <div
         className={[
-          "flex items-center gap-2 rounded-xl border bg-[var(--bg-subtle)] px-3 transition-colors focus-within:border-[var(--primary-border)] focus-within:ring-2 focus-within:ring-[var(--primary-focus)]",
+          "pd-input-shell flex items-center gap-2 rounded-xl border bg-[var(--bg-subtle)] px-3 transition-all focus-within:border-[var(--primary-border)] focus-within:ring-2 focus-within:ring-[var(--primary-focus)]",
           error ? "border-[var(--danger-border)]" : "border-[var(--border-default)]",
         ].join(" ")}
       >
@@ -37,7 +37,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
           id={inputId}
           aria-invalid={error ? "true" : undefined}
           className={[
-            "h-10 w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-50",
+            "h-10 w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:outline-none focus-visible:outline-none disabled:opacity-50",
             className,
           ].join(" ")}
           {...rest}
@@ -79,7 +79,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(fun
         id={areaId}
         aria-invalid={error ? "true" : undefined}
         className={[
-          "min-h-[88px] w-full rounded-xl border bg-[var(--bg-subtle)] p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors focus:border-[var(--primary-border)] focus:ring-2 focus:ring-[var(--primary-focus)] focus:outline-none disabled:opacity-50",
+          "min-h-[88px] w-full rounded-xl border bg-[var(--bg-subtle)] p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-all outline-none focus:border-[var(--primary-border)] focus:ring-2 focus:ring-[var(--primary-focus)] focus:outline-none focus-visible:outline-none disabled:opacity-50",
           error ? "border-[var(--danger-border)]" : "border-[var(--border-default)]",
           className,
         ].join(" ")}

@@ -138,7 +138,7 @@ export function CustomSelect<T extends string = string>({
           className="absolute inset-bs-full z-40 mt-1.5 w-full min-w-[210px] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5"
         >
           {searchable ? (
-            <div className="mb-1.5 flex items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5">
+            <div className="mb-1.5 flex items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 transition-all focus-within:border-[var(--primary-border)] focus-within:ring-2 focus-within:ring-[var(--primary-focus)]">
               <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               <input
                 type="text"
@@ -149,7 +149,7 @@ export function CustomSelect<T extends string = string>({
                   setActiveIndex(0);
                 }}
                 placeholder={resolvedSearchPlaceholder}
-                className="h-8 w-full bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                className="h-8 w-full bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:outline-none focus-visible:outline-none"
               />
             </div>
           ) : null}

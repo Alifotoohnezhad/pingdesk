@@ -129,16 +129,28 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (isGuestOnly && user) {
+  const isOnboardingPath = pathname === "/onboarding" || pathname === "/onboarding/workspace";
+  const wantsNewWorkspace = request.nextUrl.searchParams.get("mode") === "new";
+
+  if (user && (isGuestOnly || (isOnboardingPath && !wantsNewWorkspace))) {
     const { data: membership } = await supabase
       .from("workspace_members")
-      .select("workspaces!inner ( slug )")
+      .select("workspaces!inner ( slug, status )")
       .eq("user_id", user.id)
       .eq("status", "ACTIVE")
+      .eq("workspaces.status", "ACTIVE")
+      .order("created_at", { ascending: true })
       .limit(1)
       .maybeSingle();
-    const slug = (membership?.workspaces as { slug?: string } | null)?.slug;
-    return NextResponse.redirect(new URL(slug ? `/w/${slug}` : "/onboarding", request.url));
+    const wsRaw = membership?.workspaces as
+      { slug?: string } | Array<{ slug?: string }> | null | undefined;
+    const slug = Array.isArray(wsRaw) ? wsRaw[0]?.slug : wsRaw?.slug;
+    if (slug) {
+      return NextResponse.redirect(new URL(`/w/${slug}`, request.url));
+    }
+    if (isGuestOnly) {
+      return NextResponse.redirect(new URL("/onboarding", request.url));
+    }
   }
 
   return response;

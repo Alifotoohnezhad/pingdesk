@@ -46,8 +46,10 @@ vi.mock("@/lib/security/audit-log", () => ({
 
 import { POST as logoutPost } from "@/app/api/v1/auth/logout/route";
 import { POST as resetPasswordPost } from "@/app/api/v1/auth/reset-password/route";
+import { POST as verifyOtpPost } from "@/app/api/v1/auth/verify-otp/route";
 import {
   completePasswordRecovery,
+  OTP_CHALLENGE_COOKIE,
   registerUser,
   verifyLoginOtp,
 } from "@/services/auth/otp-auth-service";
@@ -335,5 +337,114 @@ describe("Stage B — Auth Session Revocation (H-1), Reset-Password Rate Limit (
     const res = await resetPasswordPost(req);
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("120");
+  });
+
+  it("/api/v1/auth/verify-otp redirects returning users directly to their workspace dashboard and new users to /onboarding", async () => {
+    const buildAdminMock = (workspaceSlug: string | null) => ({
+      rpc: vi.fn().mockResolvedValue({
+        data: [
+          {
+            outcome: "VERIFIED",
+            user_id: "user-existing-1",
+            attempts_used: 1,
+            max_attempts: 5,
+          },
+        ],
+        error: null,
+      }),
+      auth: {
+        admin: {
+          generateLink: vi.fn().mockResolvedValue({
+            data: { properties: { hashed_token: "hashed-magic-token" } },
+            error: null,
+          }),
+        },
+      },
+      from: (table: string) => {
+        if (table === "auth_otp_challenges") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: () => ({
+                  maybeSingle: async () => ({
+                    data: {
+                      id: "00000000-0000-4000-8000-000000000099",
+                      email: "ali@example.com",
+                      purpose: "LOGIN_OTP",
+                    },
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                eq: () => ({
+                  order: () => ({
+                    limit: () => ({
+                      maybeSingle: vi.fn().mockResolvedValue({
+                        data: workspaceSlug
+                          ? { workspaces: { slug: workspaceSlug, status: "ACTIVE" } }
+                          : null,
+                        error: null,
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      },
+    });
+
+    createSupabaseServerClientMock.mockResolvedValue({
+      auth: {
+        verifyOtp: vi.fn().mockResolvedValue({ error: null }),
+      },
+    });
+
+    // Returning user with active workspace -> /w/my-team
+    createSupabaseAdminClientMock.mockReturnValue(buildAdminMock("my-team"));
+    const returningReq = new NextRequest("https://pingdesk.test/api/v1/auth/verify-otp", {
+      method: "POST",
+      headers: {
+        origin: "https://pingdesk.test",
+        cookie: `${OTP_CHALLENGE_COOKIE}=00000000-0000-4000-8000-000000000099`,
+      },
+      body: JSON.stringify({ code: "123456" }),
+    });
+    const returningRes = await verifyOtpPost(returningReq);
+    expect(returningRes.status).toBe(200);
+    const returningJson = (await returningRes.json()) as {
+      success: boolean;
+      data: { redirectTo: string; workspaceSlug: string | null };
+    };
+    expect(returningJson.success).toBe(true);
+    expect(returningJson.data.workspaceSlug).toBe("my-team");
+    expect(returningJson.data.redirectTo).toBe("/w/my-team");
+
+    // Brand-new user with no workspace -> /onboarding
+    createSupabaseAdminClientMock.mockReturnValue(buildAdminMock(null));
+    const newUserReq = new NextRequest("https://pingdesk.test/api/v1/auth/verify-otp", {
+      method: "POST",
+      headers: {
+        origin: "https://pingdesk.test",
+        cookie: `${OTP_CHALLENGE_COOKIE}=00000000-0000-4000-8000-000000000098`,
+      },
+      body: JSON.stringify({ code: "654321" }),
+    });
+    const newUserRes = await verifyOtpPost(newUserReq);
+    expect(newUserRes.status).toBe(200);
+    const newUserJson = (await newUserRes.json()) as {
+      success: boolean;
+      data: { redirectTo: string; workspaceSlug: string | null };
+    };
+    expect(newUserJson.success).toBe(true);
+    expect(newUserJson.data.workspaceSlug).toBeNull();
+    expect(newUserJson.data.redirectTo).toBe("/onboarding");
   });
 });

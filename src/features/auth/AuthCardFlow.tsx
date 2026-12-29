@@ -93,8 +93,23 @@ export function AuthCardFlow({ initialMode }: { readonly initialMode: AuthMode }
         description: data.data?.maskedEmail ?? loginEmail,
         variant: "success",
       });
-      const masked = encodeURIComponent(data.data?.maskedEmail ?? "");
-      router.push(`/verify-otp${masked ? `?email=${masked}` : ""}`);
+      const verifyParams = new URLSearchParams();
+      if (data.data?.maskedEmail) {
+        verifyParams.set("email", data.data.maskedEmail);
+      }
+      const nextParam = new URLSearchParams(window.location.search).get("next");
+      if (
+        nextParam &&
+        nextParam.startsWith("/") &&
+        !nextParam.startsWith("//") &&
+        !nextParam.startsWith("/login") &&
+        !nextParam.startsWith("/register") &&
+        !nextParam.startsWith("/verify-otp")
+      ) {
+        verifyParams.set("next", nextParam);
+      }
+      const qs = verifyParams.toString();
+      router.push(`/verify-otp${qs ? `?${qs}` : ""}`);
     } catch {
       setLoginError(
         t(
