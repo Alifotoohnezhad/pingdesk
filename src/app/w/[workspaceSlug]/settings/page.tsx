@@ -1,9 +1,17 @@
 import React from "react";
+import type { Metadata } from "next";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { WorkspaceSettingsClient } from "@/features/dashboard/WorkspaceClients";
 import { resolveWorkspaceSiteContext } from "@/lib/data/server-loaders";
+import { buildPageMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = buildPageMetadata({
+  title: "تنظیمات فضای کاری",
+  description: "تنظیمات ظاهری، زبان، تم و پیکربندی‌های فضای کاری پشتیبانی در PingDesk.",
+  noIndex: true,
+});
 
 export default async function WorkspaceSettingsPage({
   params,

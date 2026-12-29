@@ -1,9 +1,18 @@
 import React from "react";
+import type { Metadata } from "next";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { LiveInboxWorkspace } from "@/features/inbox/LiveInboxWorkspace";
 import { resolveWorkspaceSiteContext } from "@/lib/data/server-loaders";
+import { buildPageMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = buildPageMetadata({
+  title: "صندوق گفتگوی زنده (Live Inbox)",
+  description:
+    "پاسخ‌گویی Real-Time به مشتریان، ثبت یادداشت داخلی، ارجاع بین دپارتمان‌ها و استفاده از پاسخ‌های آماده در PingDesk.",
+  noIndex: true,
+});
 
 export default async function SiteInboxPage({
   params,

@@ -1,9 +1,18 @@
 import React from "react";
+import type { Metadata } from "next";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { SiteAnalyticsClient } from "@/features/dashboard/WorkspaceClients";
 import { getSiteAnalyticsData, resolveWorkspaceSiteContext } from "@/lib/data/server-loaders";
+import { buildPageMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = buildPageMetadata({
+  title: "آمار، عملکرد و گزارش SLA",
+  description:
+    "تحلیل میانگین زمان پاسخ اول، نرخ رضایت مشتریان (CSAT)، حجم گفتگوها و وضعیت SLA سایت در PingDesk.",
+  noIndex: true,
+});
 
 export default async function SiteAnalyticsPage({
   params,

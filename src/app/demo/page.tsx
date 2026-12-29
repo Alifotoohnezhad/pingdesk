@@ -1,12 +1,14 @@
 import React from "react";
 import type { Metadata } from "next";
 import { InteractiveDemoPanel } from "@/features/demo/InteractiveDemoPanel";
+import { buildPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "دموی زنده پنل مدیریت | Live Interactive Demo",
+export const metadata: Metadata = buildPageMetadata({
+  title: "دموی زنده تعاملی پنل مدیریت",
   description:
-    "Explore the full PingDesk OWNER dashboard, 3-panel Live Inbox, Pro Widget Color Studio, Departments, Sites, and Analytics in a fully isolated client-side sandbox.",
-};
+    "تجربه کامل پنل مالک و پشتیبان PingDesk شامل صندوق گفتگوی زنده، استودیو طراحی ویجت، دپارتمان‌ها، پاسخ‌های آماده، مدیریت سایت‌ها و نمودارهای SLA در محیط آزمایشی کاملاً ایزوله.",
+  path: "/demo",
+});
 
 export default function LiveDemoPage() {
   return <InteractiveDemoPanel />;

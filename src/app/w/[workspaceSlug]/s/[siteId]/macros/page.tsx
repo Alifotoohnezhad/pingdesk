@@ -1,9 +1,18 @@
 import React from "react";
+import type { Metadata } from "next";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { MacrosManagerClient } from "@/features/macros/MacrosManagerClient";
 import { resolveWorkspaceSiteContext } from "@/lib/data/server-loaders";
+import { buildPageMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = buildPageMetadata({
+  title: "مدیریت پاسخ‌های آماده (Macros)",
+  description:
+    "ساخت و مدیریت پاسخ‌های آماده شخصی و تیمی با میانبر اسلش (/) برای تسریع پاسخ‌گویی پشتیبان‌ها در PingDesk.",
+  noIndex: true,
+});
 
 export default async function SiteMacrosPage({
   params,

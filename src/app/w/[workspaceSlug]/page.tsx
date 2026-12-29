@@ -1,9 +1,24 @@
 import React from "react";
+import type { Metadata } from "next";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { WorkspaceOverviewClient } from "@/features/dashboard/WorkspaceClients";
 import { getSiteAnalyticsData, getWorkspaceOverviewData } from "@/lib/data/server-loaders";
+import { buildPageMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  readonly params: Promise<{ workspaceSlug: string }>;
+}): Promise<Metadata> {
+  const { workspaceSlug } = await params;
+  return buildPageMetadata({
+    title: `نمای کلی و آمار — ${workspaceSlug}`,
+    description: `داشبورد نمای کلی، شاخص‌های SLA، وضعیت سایت‌ها و گزارش عملکرد پشتیبانی فضای کاری ${workspaceSlug}.`,
+    noIndex: true,
+  });
+}
 
 export default async function WorkspaceOverviewPage({
   params,

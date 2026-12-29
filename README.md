@@ -1,162 +1,192 @@
-# PingDesk
+<div align="center">
+  <a href="https://pingdesk-two.vercel.app">
+    <img src="public/og-cover.png" alt="PingDesk — Multi-Tenant Live Support Inbox & Sub-3KB Chat Widget" width="100%" />
+  </a>
 
-**Multi-Tenant Real-Time Customer Support Platform & Sub-3KB Modular Embeddable Chat Widget**
+  <h1>PingDesk</h1>
 
-PingDesk is a production-architected SaaS application built with **Next.js 16 (App Router)**, **React 19**, **TypeScript (Strict Mode)**, **Tailwind CSS v4**, **Supabase (PostgreSQL + RLS + Auth + Realtime + Storage)**, and **Resend**.
+  <p>
+    <strong>Multi-Tenant Real-Time Customer Support Platform &amp; Sub-3KB Modular Embeddable Chat Widget</strong>
+  </p>
+
+  <p>
+    Built with Next.js 16 (App Router), React 19, TypeScript Strict, Tailwind CSS v4, Supabase (PostgreSQL + RLS + Auth + Realtime + Storage), Resend, and Upstash Redis.
+  </p>
+
+  <p>
+    <a href="https://pingdesk-two.vercel.app">
+      <img src="https://img.shields.io/badge/Live_App-pingdesk--two.vercel.app-4F46E5?style=for-the-badge&logo=vercel&logoColor=white" alt="Live App" />
+    </a>
+    <a href="https://pingdesk-two.vercel.app/demo">
+      <img src="https://img.shields.io/badge/Interactive_Demo-Try_Now-10B981?style=for-the-badge&logo=sparkles&logoColor=white" alt="Interactive Demo" />
+    </a>
+    <img src="https://img.shields.io/badge/Next.js-16.5-000000?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js 16" />
+    <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript Strict" />
+    <img src="https://img.shields.io/badge/Supabase-PostgreSQL_RLS-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase" />
+    <a href="LICENSE">
+      <img src="https://img.shields.io/badge/License-MIT-6366F1?style=for-the-badge" alt="MIT License" />
+    </a>
+  </p>
+
+  <p>
+    <a href="#key-features">Features</a> •
+    <a href="#architecture">Architecture</a> •
+    <a href="#security-engineering">Security</a> •
+    <a href="#embedding-the-widget">Widget Embed</a> •
+    <a href="#local-development">Local Setup</a> •
+    <a href="docs/DEPLOYMENT.md">Deployment Guide</a>
+  </p>
+</div>
 
 ---
 
-## Key Capabilities
+## Live Preview
 
-- **Dual-Level Multi-Tenancy (`Workspaces -> Sites`)**: Every organization owns isolated workspaces and multiple websites enforced via composite foreign keys and PostgreSQL Row Level Security (RLS) across tables, `realtime.messages`, and private `storage.objects`.
-- **Two-Step Email + Mandatory 6-Digit OTP Authentication**:
-  - Zero full session while in `OTP_PENDING` state (pre-auth `HttpOnly` challenge cookie only).
-  - Length-prefixed `HMAC-SHA256` challenge binding (`challengeId` + `email` + `code`), 5-minute TTL, 5-attempt cap, single-use atomic consumption via PostgreSQL RPC (`consume_otp_challenge_atomic`), and Resend delivery.
-  - Official `@supabase/ssr` cookie session lifecycle (zero tokens in `localStorage`) + optional native Supabase TOTP MFA (`AAL1 -> AAL2`).
-- **Centralized 5-Role RBAC**: `OWNER`, `ADMIN`, `SUPERVISOR`, `AGENT`, and `VIEWER` enforced server-side on every Route Handler and RPC with deny-by-default semantics.
-- **Advanced Live Inbox v2.0**:
-  - 3-panel resizable Desktop workspace, Tablet slide-over drawer, and true Mobile Master-Detail (`100dvh` + Safe Area).
-  - Unified 4-state conversation lifecycle (`OPEN`, `PENDING`, `RESOLVED`, `ARCHIVED`) with `CONVERSATION_REOPENED` event logging.
-  - Atomic assignment & status updates with Optimistic Locking (`version` -> `409 Conflict` resync) and advisory-only Presence indicators.
-  - Unified bottom Message Composer with Customer Reply vs. private Internal Notes, `/` Slash Macros, per-conversation multi-tab Draft sync (`BroadcastChannel` + timestamp merge), `SENDING/SENT/FAILED` + Retry preserving `idempotency_key`, and drag-and-drop attachments.
-- **Pro Widget Color & Module Studio**:
-  - Full HEX / RGB / HSL color picker + Opacity slider + real-time WCAG 2.2 AA auto-contrast ratio check.
-  - 5 launcher styles (`bubble`, `squircle`, `pill`, `card`, `tab`), Dark/Light widget theme, 5 modular ON/OFF toggles, Draft/Publish workflow, and Version History Rollback.
-- **Safe Selectable Departments**:
-  - Default departments are toggled via Bento checkbox cards (never accidentally deleted), alongside custom department creation with custom accessible specialist dropdowns.
-- **Sub-3KB Isolated Embeddable Widget (`public/widget.js` + `/widget/[siteKey]`)**:
-  - Zero-dependency async loader rendering inside a sandboxed `iframe` with strict `postMessage` origin validation, `site_domains` enforcement, bearer-hashed visitor sessions, and Server-Mediated SSE (`is_internal_note = false` enforced server-side).
-- **Bilingual RTL/LTR & Theme System**:
-  - Persian (`fa`, RTL, `IRANSansX` / `IRANSans` priority) and English (`en`, LTR, `Inter`), Dark default + Light theme, CSS Logical Properties throughout, and WCAG 2.2 AA contrast tokens.
+- **Production Application:** [https://pingdesk-two.vercel.app](https://pingdesk-two.vercel.app)
+- **Interactive Sandbox (No Sign-Up Required):** [https://pingdesk-two.vercel.app/demo](https://pingdesk-two.vercel.app/demo) — explore both **Owner Mode** and **Support Agent Mode** with live inbox, warm handoffs, macros, widget studio, analytics, and profile settings.
+- **Widget Installation Guide:** [https://pingdesk-two.vercel.app/install](https://pingdesk-two.vercel.app/install)
 
 ---
 
-## Architecture Overview
+## Key Features
 
-```text
-Request -> Next.js Proxy (@supabase/ssr cookie sync)
-        -> Route Handler (Node.js runtime)
-        -> CSRF Origin & Sec-Fetch-Site Guard
-        -> Distributed Rate Limiter (Upstash Redis / PG Atomic RPC)
-        -> Strict Zod v4 DTO Validation (Anti-Mass Assignment)
-        -> Server Auth + Tenant RBAC Resolver (workspace_members / site_members)
-        -> Domain Service / Atomic PostgreSQL RPC
-        -> Supabase PostgreSQL (Strict RLS + Transactional Outbox)
+| Module | What It Delivers |
+| :--- | :--- |
+| **Dual-Level Multi-Tenancy** | Strict `Workspace -> Site` isolation enforced with composite PostgreSQL foreign keys and Row Level Security across tables, Realtime channels, and private Storage buckets. |
+| **Live Inbox v2.0** | 3-panel resizable Desktop layout, Tablet drawer, and Mobile Master-Detail (`100dvh`). Supports Customer Replies vs. private **Internal Notes**, `/` Slash Macros, Warm Handoff between departments, multi-tab Draft sync (`BroadcastChannel`), optimistic locking (`409 Conflict` resync), and idempotent retries. |
+| **Sub-3KB Embeddable Widget** | Zero-dependency async loader (`public/widget.js`) mounting a sandboxed `iframe` (`/widget/[siteKey]`) with dynamic per-site CSP `frame-ancestors`, site-bound HMAC visitor tokens, and Server-Mediated SSE (`is_internal_note = false` guaranteed server-side). |
+| **Pro Widget Color & Module Studio** | Full HEX/RGB/HSL picker + opacity + live WCAG 2.2 AA contrast checker, 5 launcher styles (`bubble`, `squircle`, `pill`, `card`, `tab`), Dark/Light widget themes, modular feature toggles, atomic Draft/Publish workflow, and Version History Rollback. |
+| **Teams, Departments & Canned Macros** | 5-role server-enforced RBAC (`OWNER`, `ADMIN`, `SUPERVISOR`, `AGENT`, `VIEWER`), protected default departments, custom departments, one-time SHA-256 hashed invitation links, and personal/shared `/` macros. |
+| **Two-Step Email + HMAC OTP & TOTP MFA** | Mandatory 6-digit single-use email OTP (`HMAC-SHA256`, 5-minute TTL, 5-attempt cap, atomic SQL consumption via `consume_otp_challenge_atomic`), zero session creation in `OTP_PENDING`, `@supabase/ssr` `HttpOnly` cookies, global session revocation, and native Supabase TOTP MFA (`AAL1 -> AAL2`). |
+| **Analytics, SLA & Diagnostics** | Role-scoped analytics via `get_site_analytics_summary`, First Response Time (FRT), CSAT, active conversation metrics, and widget health diagnostics. |
+| **Bilingual RTL / LTR & Design System v2.0** | Native Persian (`fa`, RTL, `IRANSansX`) and English (`en`, LTR, `Inter`), Dark default + Light theme, CSS Logical Properties throughout, and WCAG 2.2 AA contrast tokens. |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Visitor["Visitor Browser\n(public/widget.js + iframe)"] -->|Dynamic CSP + Visitor Token| Proxy["Next.js 16 Proxy\n(src/proxy.ts)"]
+  Agent["Agent / Owner Browser\n(Dashboard & Live Inbox)"] -->|HttpOnly SSR Session| Proxy
+  Proxy --> API["Next.js Route Handlers\n(CSRF + Zod v4 + RBAC)"]
+  API --> RL["Distributed Rate Limiter\n(Upstash Redis / PG RPC)"]
+  API --> DB["Supabase PostgreSQL\n(Strict RLS + Atomic RPCs)"]
+  DB --> RT["Supabase Realtime\n(Private Site Channels)"]
+  API --> SSE["Widget SSE Stream\n(Public Messages Only)"]
+  Cron["GitHub Actions Cron\n(Bearer WORKER_CRON_SECRET)"] --> Worker["Outbox Worker\n(SKIP LOCKED + Lease Fencing)"]
+  Worker --> DB
+  API --> Resend["Resend Transactional Email\n(Bilingual OTP)"]
 ```
 
-### Folder Structure
+Deep-dive documentation:
+- **[Architecture & Database Migrations (`0001`–`0006`)](docs/ARCHITECTURE.md)**
+- **[Security Model & RBAC Matrix](docs/SECURITY.md)**
+- **[Production Deployment Runbook (Vercel Hobby + Supabase + GitHub Actions)](docs/DEPLOYMENT.md)**
+- **[Implementation Status Matrix](PROJECT_STATUS.md)**
 
-```text
-pingdesk/
-├── public/
-│   ├── widget.js                       # Sub-3KB zero-dependency async widget loader
-│   └── fonts/                          # Drop licensed IRANSansX .woff2 files here
-├── supabase/
-│   ├── migrations/
-│   │   ├── 0001_core_multitenancy.sql               # Workspaces, sites, RBAC, OTP, rate limits, audit logs
-│   │   ├── 0002_inbox_widget_sla_outbox.sql         # Inbox, departments, studio, SLA, outbox
-│   │   ├── 0003_atomic_rpcs_and_rls.sql             # Atomic PG RPCs + strict RLS policies
-│   │   ├── 0004_remediation_rpc_rls_outbox.sql      # Hardened SECURITY DEFINER RPCs, RLS, outbox lease fencing
-│   │   └── 0005_pre_staging_completion.sql          # Live widget bootstrap, dynamic CSP domains, atomic invitations
-│   └── seed/dev_seed.sql
-├── src/
-│   ├── proxy.ts                        # Next.js 16 session refresh & route guard
-│   ├── config/                         # env.public.ts, env.server.ts, permissions.ts
-│   ├── types/domain.ts                 # Strict domain types & status transition matrix
-│   ├── lib/
-│   │   ├── errors/app-error.ts         # Redacted safe API error envelope (masks 5xx)
-│   │   ├── logging/                    # Structured JSON logger with deep secret redaction
-│   │   ├── rate-limit/                 # Upstash Redis + PostgreSQL RPC distributed limiter
-│   │   ├── security/                   # otp-crypto, csrf, file-validation, domain-validator, visitor-token
-│   │   ├── supabase/                   # Browser, Server SSR, and server-only Admin clients
-│   │   ├── notifications/              # Resend bilingual transactional OTP email service
-│   │   ├── validation/schemas.ts       # Strict Zod v4 DTOs
-│   │   ├── i18n/dictionaries.ts        # FA / EN dictionaries
-│   │   └── utils/                      # Color/WCAG math & multi-tab draft store
-│   ├── services/auth/                  # Email + HMAC OTP state machine
-│   ├── components/                     # Design System v2.0 UI catalog, Brand Logo & Shells
-│   ├── features/                       # Live Inbox (13 components), Widget Studio, Team, WidgetApp
-│   └── app/                            # Public, Auth, Onboarding, Dashboard, Widget & API v1 routes
-└── tests/unit/                         # Comprehensive security, RBAC, crypto, CSRF & domain tests
-```
+---
+
+## Security Engineering
+
+- **Defense-in-Depth Authorization:** Every mutation runs through CSRF Origin/`Sec-Fetch-Site` verification, distributed rate limiting, strict Zod v4 schemas (rejecting mass-assignment fields), server-side `requireTenantPermission`, atomic PostgreSQL RPCs, and row-level security policies.
+- **No Unprotected Direct Mutations:** Critical state transitions (workspace creation, site bootstrap + version 1 history, widget draft/publish/rollback, conversation assignment/status transitions, OTP verification, and invitation acceptance) execute inside hardened `SECURITY DEFINER` RPCs with pinned `search_path = pg_catalog, public`.
+- **Dynamic Per-Site Widget CSP:** `/widget/[siteKey]` serves `Content-Security-Policy: frame-ancestors ...` derived exclusively from verified `site_domains` rows in PostgreSQL (fail-closed to `'none'` for paused sites, suspended workspaces, or unregistered origins).
+- **Fail-Closed Attachment Gate:** Until a dedicated antivirus engine (e.g., ClamAV or cloud malware scanner) is connected, `ATTACHMENTS_ANTIVIRUS_ENABLED="false"` enforces `HTTP 503 ATTACHMENTS_DISABLED` on upload routes and denies downloads for unscanned files while keeping private Storage and structural MIME/Magic-Byte validation intact.
+- **Structured Redacted Logging:** JSON logs include request correlation IDs and automatically redact secrets, tokens, cookies, and emails.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Framework & UI** | Next.js `16.5.1` (App Router, Turbopack), React `19.3`, TypeScript Strict, Tailwind CSS v4, Lucide Icons |
+| **Database & Auth** | Supabase PostgreSQL (Migrations `0001`–`0006`), Row Level Security, Atomic PL/pgSQL RPCs, `@supabase/ssr`, Supabase Auth (TOTP MFA) |
+| **Realtime & Streaming** | Supabase Realtime private channels (Agents) + Server-Mediated SSE with `Last-Event-ID` replay (Widget Visitors) |
+| **Validation & Security** | Zod v4, HMAC-SHA256 OTP & visitor tokens, Upstash Redis / PostgreSQL atomic rate limiting |
+| **Email & Background Jobs** | Resend (bilingual FA/EN OTP emails), PostgreSQL Transactional Outbox with `SKIP LOCKED`, lease fencing, exponential backoff & dead-lettering |
+| **Testing & CI/CD** | Vitest (111 unit/security tests + real PostgreSQL 19 RLS integration suite), ESLint, Prettier, Vercel Hobby + GitHub Actions Cron |
 
 ---
 
 ## Embedding the Widget
 
+Add a single async `<script>` tag to any website (Next.js, React, Vue, WordPress, Shopify, Laravel, Django, or static HTML):
+
 ```html
 <script
-  src="https://your-pingdesk-domain.com/widget.js"
+  src="https://pingdesk-two.vercel.app/widget.js"
   data-site="pk_live_your_site_key"
   async
 ></script>
 ```
 
-Supports Next.js (`next/script`), React, Plain HTML, and WordPress (`wp_footer`).
+> Register your website hostname under **Sites → Allowed Domains** in PingDesk so the server-side CSP `frame-ancestors` policy permits embedding on your domain.
 
 ---
 
-## Local Setup
+## Local Development
 
-1. **Install dependencies:**
-   ```bash
-   npm install
-   ```
+### 1. Clone & Install
 
-2. **Configure environment variables:**
-   Copy `.env.example` to `.env.local` and supply your real credentials:
-   - `NEXT_PUBLIC_APP_URL`
-   - `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY` (server-only; accepts Supabase `sb_secret_...` or legacy service_role JWT)
-   - `OTP_HMAC_SECRET` & `VISITOR_TOKEN_HMAC_SECRET` (minimum 32 random chars each)
-   - `RESEND_API_KEY` & `EMAIL_FROM`
-   - `WORKER_CRON_SECRET` (minimum 32 random chars)
-   - `ATTACHMENTS_ANTIVIRUS_ENABLED` (default `"false"` — keep disabled until a real antivirus engine is integrated)
-   - Optional: `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` (falls back automatically to PostgreSQL atomic RPC rate limiting)
+```bash
+git clone https://github.com/Alifotoohnezhad/pingdesk.git
+cd pingdesk
+npm install
+```
 
-3. **Apply SQL migrations to Supabase:**
-   Run all five SQL files in `supabase/migrations/` in strict order (`0001` -> `0002` -> `0003` -> `0004` -> `0005`) using Supabase CLI (`supabase db push`) or the Supabase SQL Editor. Migration `0004` ensures the private `attachments` Storage bucket exists (`public = false`).
+### 2. Configure Environment Variables
 
----
+Copy `.env.example` to `.env.local` and fill in your credentials (never commit `.env.local`):
 
-## Vercel Hobby Deployment, Cron Scheduling & Temporary Attachment Deferment
+```bash
+cp .env.example .env.local
+```
 
-### Outbox Worker Scheduling (Vercel Hobby Compatible)
-Vercel Hobby restricts built-in Vercel Cron Jobs to daily schedules only (per-minute schedules fail Hobby deployments). Therefore, `vercel.json` intentionally contains no `crons` entries, and periodic processing of `/api/v1/worker/outbox` is driven externally via GitHub Actions (`.github/workflows/outbox-worker-cron.yml`):
+Key variables:
+- `NEXT_PUBLIC_APP_URL` — e.g. `http://localhost:3000`
+- `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY` — server-only (`sb_secret_...` or legacy service role key)
+- `OTP_HMAC_SECRET`, `VISITOR_TOKEN_HMAC_SECRET`, `WORKER_CRON_SECRET` — minimum 32 cryptographically random chars each
+- `RESEND_API_KEY` & `EMAIL_FROM`
+- `ATTACHMENTS_ANTIVIRUS_ENABLED="false"`
+- Optional: `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` (automatically falls back to PostgreSQL atomic RPC rate limiting when omitted)
 
-- **Schedule**: Every 5 minutes (`*/5 * * * *`) plus manual `workflow_dispatch` trigger.
-- **Concurrency Lock**: `cancel-in-progress: false` prevents overlapping scheduled runs from piling up.
-- **Authentication**: Sends `Authorization: Bearer <WORKER_CRON_SECRET>` over HTTPS (`POST /api/v1/worker/outbox`). Query-parameter secrets are rejected with `401`.
-- **Required GitHub Actions Repository Secrets**:
-  - `PINGDESK_APP_URL`: Deployed HTTPS base URL (e.g., `https://your-app.vercel.app`)
-  - `WORKER_CRON_SECRET`: Identical value to Vercel's `WORKER_CRON_SECRET` environment variable
-- **Operational Note**: GitHub Actions `schedule` triggers are best-effort and may experience 3–15 minute delays under GitHub load; use manual `workflow_dispatch` for immediate runs, or migrate to Vercel Pro / QStash when sub-minute SLAs are required.
+### 3. Apply Database Migrations
 
-### Temporary Attachment Upload Deferment
-Because a real antivirus/malware scanning engine (e.g., ClamAV or a managed cloud AV service) is not integrated yet, attachment uploads and downloads are temporarily disabled via the server-side feature gate `ATTACHMENTS_ANTIVIRUS_ENABLED` (default `"false"`):
+Apply all six forward-only SQL migrations in strict order (`0001` through `0006`) via Supabase CLI (`supabase db push`) or the Supabase SQL Editor:
 
-- `POST /api/v1/uploads` and `POST /api/v1/settings/profile/avatar` return `HTTP 503` with machine-readable code `ATTACHMENTS_DISABLED` (`Cache-Control: no-store`).
-- `GET /api/v1/uploads` blocks `PENDING_SCAN` (`409`), `INFECTED`/`FAILED` (`403`), and denies signed URLs (`503 ATTACHMENTS_DISABLED`) while real AV scanning is disabled.
-- MIME, Magic Bytes, extension, and EICAR checks remain active as structural validation layers only and are **not** treated as a replacement for antivirus scanning.
-- The private `attachments` bucket, database tables (`message_attachments`), and Outbox processor integration points are preserved intact for future antivirus hookup.
+1. `supabase/migrations/0001_core_multitenancy.sql`
+2. `supabase/migrations/0002_inbox_widget_sla_outbox.sql`
+3. `supabase/migrations/0003_atomic_rpcs_and_rls.sql`
+4. `supabase/migrations/0004_remediation_rpc_rls_outbox.sql`
+5. `supabase/migrations/0005_pre_staging_completion.sql`
+6. `supabase/migrations/0006_subscription_plans_catalog.sql`
 
-4. **(Optional) Add licensed `IRANSansX` fonts:**
-   Place `IRANSansX-Regular.woff2`, `IRANSansX-Medium.woff2`, and `IRANSansX-Bold.woff2` in `public/fonts/`.
+### 4. Start the Dev Server
 
-5. **Run locally:**
-   ```bash
-   npm run dev
-   ```
+```bash
+npm run dev
+```
+
+Visit [http://localhost:3000](http://localhost:3000) or probe readiness at `/api/v1/health?check=ready`.
 
 ---
 
 ## Verification & Quality Gates
 
 ```bash
-npm run format:check   # Prettier check
+npm run format:check   # Prettier formatting check
 npm run typecheck      # TypeScript strict (noUncheckedIndexedAccess, exactOptionalPropertyTypes)
-npm run lint           # ESLint (zero warnings/errors)
-npm run test           # Vitest unit & security test suite
-npm run build          # Production Next.js build
+npm run lint           # ESLint (zero errors/warnings)
+npm run test           # Vitest unit, security & PostgreSQL RLS test suite
+npm run build          # Production Next.js Turbopack build
 npm audit              # Dependency vulnerability audit
 ```
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
